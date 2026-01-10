@@ -6,6 +6,185 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
+interface Message {
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+}
+
+function getProviderFromModel(model: string): 'openai' | 'google' | 'xai' {
+  if (model.startsWith('gpt')) return 'openai';
+  if (model.startsWith('gemini')) return 'google';
+  if (model.startsWith('grok')) return 'xai';
+  return 'openai'; // default
+}
+
+async function fetchDocumentContext(
+  supabase: any,
+  userId: string,
+  folderId?: string,
+  chatId?: string
+): Promise<string> {
+  const contexts: string[] = [];
+
+  // Fetch folder-level document chunks
+  if (folderId) {
+    const { data: folderChunks } = await supabase
+      .from('document_chunks')
+      .select('content, documents(name)')
+      .eq('folder_id', folderId)
+      .eq('user_id', userId)
+      .limit(20);
+
+    if (folderChunks?.length) {
+      contexts.push('=== Folder Documents ===');
+      folderChunks.forEach((chunk: any) => {
+        const docName = chunk.documents?.name || 'Unknown';
+        contexts.push(`[${docName}]: ${chunk.content}`);
+      });
+    }
+  }
+
+  // Fetch chat-level document chunks
+  if (chatId) {
+    const { data: chatChunks } = await supabase
+      .from('chat_document_chunks')
+      .select('content, chat_documents(name)')
+      .eq('chat_id', chatId)
+      .eq('user_id', userId)
+      .limit(20);
+
+    if (chatChunks?.length) {
+      contexts.push('=== Chat Documents ===');
+      chatChunks.forEach((chunk: any) => {
+        const docName = chunk.chat_documents?.name || 'Unknown';
+        contexts.push(`[${docName}]: ${chunk.content}`);
+      });
+    }
+  }
+
+  return contexts.join('\n');
+}
+
+async function streamOpenAI(
+  messages: Message[],
+  model: string,
+  apiKey: string
+): Promise<Response> {
+  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model,
+      messages,
+      stream: true,
+    }),
+  });
+  return response;
+}
+
+async function streamGemini(
+  messages: Message[],
+  model: string,
+  apiKey: string
+): Promise<Response> {
+  // Convert messages to Gemini format
+  const contents = messages
+    .filter(m => m.role !== 'system')
+    .map(m => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: m.content }],
+    }));
+
+  const systemInstruction = messages.find(m => m.role === 'system')?.content;
+
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?key=${apiKey}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents,
+        systemInstruction: systemInstruction ? { parts: [{ text: systemInstruction }] } : undefined,
+        generationConfig: {
+          temperature: 0.7,
+          maxOutputTokens: 8192,
+        },
+      }),
+    }
+  );
+  return response;
+}
+
+async function streamGrok(
+  messages: Message[],
+  model: string,
+  apiKey: string
+): Promise<Response> {
+  const response = await fetch('https://api.x.ai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model,
+      messages,
+      stream: true,
+    }),
+  });
+  return response;
+}
+
+// Transform Gemini streaming response to OpenAI format
+function createGeminiTransformStream(): TransformStream {
+  let buffer = '';
+  
+  return new TransformStream({
+    transform(chunk, controller) {
+      const text = new TextDecoder().decode(chunk);
+      buffer += text;
+      
+      // Gemini returns JSON array chunks
+      try {
+        // Try to parse complete JSON objects
+        const lines = buffer.split('\n');
+        buffer = '';
+        
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed || trimmed === '[' || trimmed === ']' || trimmed === ',') continue;
+          
+          // Remove leading comma if present
+          const jsonStr = trimmed.startsWith(',') ? trimmed.slice(1) : trimmed;
+          
+          try {
+            const parsed = JSON.parse(jsonStr);
+            const content = parsed?.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (content) {
+              // Convert to OpenAI SSE format
+              const sseData = {
+                choices: [{ delta: { content } }]
+              };
+              controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(sseData)}\n\n`));
+            }
+          } catch {
+            // Incomplete JSON, add back to buffer
+            buffer += line + '\n';
+          }
+        }
+      } catch {
+        // Keep accumulating
+      }
+    },
+    flush(controller) {
+      controller.enqueue(new TextEncoder().encode('data: [DONE]\n\n'));
+    }
+  });
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
@@ -34,50 +213,90 @@ serve(async (req) => {
       });
     }
 
-    const { messages, model = 'google/gemini-3-flash-preview', folderId, chatId } = await req.json();
-    const LOVABLE_API_KEY = Deno.env.get('LOVABLE_API_KEY');
-    if (!LOVABLE_API_KEY) throw new Error('LOVABLE_API_KEY not configured');
+    const { messages, model = 'gpt-4o', folderId, chatId } = await req.json();
+    const provider = getProviderFromModel(model);
+
+    // Get API key based on provider
+    let apiKey: string | undefined;
+    switch (provider) {
+      case 'openai':
+        apiKey = Deno.env.get('OPENAI_API_KEY');
+        break;
+      case 'google':
+        apiKey = Deno.env.get('GEMINI_API_KEY');
+        break;
+      case 'xai':
+        apiKey = Deno.env.get('GROK_API_KEY');
+        break;
+    }
+
+    if (!apiKey) {
+      console.error(`API key not configured for provider: ${provider}`);
+      return new Response(JSON.stringify({ error: `${provider.toUpperCase()}_API_KEY not configured` }), {
+        status: 500,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    // Fetch document context
+    const documentContext = await fetchDocumentContext(supabase, user.id, folderId, chatId);
+
+    // Build system prompt with document context
+    let systemPrompt = `You are a helpful AI assistant. Be concise, accurate, and friendly.`;
+    if (documentContext) {
+      systemPrompt += `\n\nYou have access to the following document context. Use this information to answer questions when relevant:\n\n${documentContext}`;
+    }
 
     // Build context from last 20 messages
-    const contextMessages = messages.slice(-20);
+    const contextMessages: Message[] = [
+      { role: 'system', content: systemPrompt },
+      ...messages.slice(-20),
+    ];
 
-    // System prompt
-    const systemPrompt = `You are a helpful AI assistant. Be concise, accurate, and friendly. If the user has uploaded documents to their folder, relevant context may be provided.`;
-
-    const response = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${LOVABLE_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          ...contextMessages,
-        ],
-        stream: true,
-      }),
-    });
+    // Route to appropriate provider
+    let response: Response;
+    switch (provider) {
+      case 'openai':
+        response = await streamOpenAI(contextMessages, model, apiKey);
+        break;
+      case 'google':
+        response = await streamGemini(contextMessages, model, apiKey);
+        break;
+      case 'xai':
+        response = await streamGrok(contextMessages, model, apiKey);
+        break;
+      default:
+        response = await streamOpenAI(contextMessages, model, apiKey);
+    }
 
     if (!response.ok) {
+      const errorText = await response.text();
+      console.error(`${provider} API error:`, response.status, errorText);
+      
       if (response.status === 429) {
-        return new Response(JSON.stringify({ error: 'Rate limit exceeded' }), {
+        return new Response(JSON.stringify({ error: 'Rate limit exceeded. Please try again later.' }), {
           status: 429,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
       }
-      if (response.status === 402) {
-        return new Response(JSON.stringify({ error: 'Payment required' }), {
+      if (response.status === 402 || response.status === 403) {
+        return new Response(JSON.stringify({ error: 'API quota exceeded or payment required.' }), {
           status: 402,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
       }
-      const text = await response.text();
-      console.error('AI gateway error:', response.status, text);
-      return new Response(JSON.stringify({ error: 'AI gateway error' }), {
+      
+      return new Response(JSON.stringify({ error: `${provider} API error: ${response.status}` }), {
         status: 500,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    // Transform Gemini response to OpenAI format for consistent client handling
+    if (provider === 'google' && response.body) {
+      const transformedStream = response.body.pipeThrough(createGeminiTransformStream());
+      return new Response(transformedStream, {
+        headers: { ...corsHeaders, 'Content-Type': 'text/event-stream' },
       });
     }
 

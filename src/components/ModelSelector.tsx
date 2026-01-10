@@ -1,11 +1,13 @@
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { AI_MODELS, getModelById } from '@/lib/models';
+import { AI_MODELS, getModelById, getProviderName, DEFAULT_MODEL } from '@/lib/models';
 import { cn } from '@/lib/utils';
 
 interface ModelSelectorProps {
@@ -15,10 +17,19 @@ interface ModelSelectorProps {
 }
 
 export const ModelSelector = ({ value, onChange, className }: ModelSelectorProps) => {
-  const selectedModel = getModelById(value);
+  const selectedModel = getModelById(value) || getModelById(DEFAULT_MODEL);
+
+  // Group models by provider
+  const modelsByProvider = AI_MODELS.reduce((acc, model) => {
+    if (!acc[model.provider]) acc[model.provider] = [];
+    acc[model.provider].push(model);
+    return acc;
+  }, {} as Record<string, typeof AI_MODELS>);
+
+  const providerOrder = ['openai', 'google', 'xai'] as const;
 
   return (
-    <Select value={value} onValueChange={onChange}>
+    <Select value={value || DEFAULT_MODEL} onValueChange={onChange}>
       <SelectTrigger className={cn("rounded-xl", className)}>
         <SelectValue>
           {selectedModel ? (
@@ -32,22 +43,29 @@ export const ModelSelector = ({ value, onChange, className }: ModelSelectorProps
         </SelectValue>
       </SelectTrigger>
       <SelectContent className="glass-strong rounded-xl">
-        {AI_MODELS.map((model) => (
-          <SelectItem 
-            key={model.id} 
-            value={model.id}
-            className="rounded-lg"
-          >
-            <div className="flex items-center gap-2">
-              <span>{model.icon}</span>
-              <div className="flex flex-col">
-                <span className="font-medium">{model.name}</span>
-                <span className="text-xs text-muted-foreground">
-                  {model.provider} • {model.description}
-                </span>
-              </div>
-            </div>
-          </SelectItem>
+        {providerOrder.map((provider) => (
+          <SelectGroup key={provider}>
+            <SelectLabel className="text-xs font-semibold text-muted-foreground px-2 py-1.5">
+              {getProviderName(provider)}
+            </SelectLabel>
+            {modelsByProvider[provider]?.map((model) => (
+              <SelectItem 
+                key={model.id} 
+                value={model.id}
+                className="rounded-lg"
+              >
+                <div className="flex items-center gap-2">
+                  <span>{model.icon}</span>
+                  <div className="flex flex-col">
+                    <span className="font-medium">{model.name}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {model.description}
+                    </span>
+                  </div>
+                </div>
+              </SelectItem>
+            ))}
+          </SelectGroup>
         ))}
       </SelectContent>
     </Select>
