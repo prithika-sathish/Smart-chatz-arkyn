@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { motion } from 'framer-motion';
 import { User, Bot, RefreshCw, Copy, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -47,54 +48,65 @@ export const ChatMessage = ({
   };
 
   return (
-    <div
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2 }}
       className={cn(
-        'group flex gap-4 p-4 rounded-lg transition-colors',
-        role === 'user' ? 'bg-muted/50' : 'bg-background'
+        'group flex gap-4',
+        role === 'user' ? 'justify-end' : 'justify-start'
       )}
     >
+      {role !== 'user' && (
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10">
+          <Bot className="h-5 w-5 text-primary" />
+        </div>
+      )}
+
       <div
         className={cn(
-          'flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
-          role === 'user' ? 'bg-primary text-primary-foreground' : 'bg-secondary'
+          'flex flex-col max-w-[85%] lg:max-w-[75%]',
+          role === 'user' ? 'items-end' : 'items-start'
         )}
       >
-        {role === 'user' ? (
-          <User className="h-4 w-4" />
-        ) : (
-          <Bot className="h-4 w-4" />
-        )}
-      </div>
-
-      <div className="flex-1 space-y-2 overflow-hidden">
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+        {/* Header */}
+        <div className="flex items-center gap-2 mb-1.5 text-xs text-muted-foreground">
           <span className="font-medium">
             {role === 'user' ? 'You' : 'Assistant'}
           </span>
-          {modelInfo && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-xs">
+          {modelInfo && role === 'assistant' && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5">
               {modelInfo.icon} {modelInfo.name}
             </span>
           )}
-          <span className="text-xs">
-            {format(new Date(createdAt), 'h:mm a')}
-          </span>
+          <span>{format(new Date(createdAt), 'h:mm a')}</span>
         </div>
 
-        <div className="prose prose-sm dark:prose-invert max-w-none">
-          <p className="whitespace-pre-wrap break-words">{content}</p>
-          {isStreaming && (
-            <span className="inline-block w-2 h-4 bg-primary animate-pulse ml-1" />
+        {/* Message Bubble */}
+        <div
+          className={cn(
+            'rounded-2xl px-4 py-3',
+            role === 'user'
+              ? 'bg-primary text-primary-foreground rounded-br-md'
+              : 'bg-muted text-foreground rounded-bl-md'
           )}
+        >
+          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
+            {content}
+            {isStreaming && (
+              <span className="inline-block w-2 h-4 bg-current animate-typing ml-1" />
+            )}
+          </p>
         </div>
 
+        {/* Actions */}
         {role === 'assistant' && !isStreaming && (
-          <div className="flex items-center gap-2 pt-2 opacity-0 group-hover:opacity-100 transition-opacity">
+          <div className="flex items-center gap-1 mt-2 opacity-0 group-hover:opacity-100 transition-opacity">
             <Button
               variant="ghost"
               size="sm"
               onClick={copyToClipboard}
-              className="h-7 px-2"
+              className="h-7 px-2 text-xs rounded-lg"
             >
               {copied ? (
                 <Check className="h-3 w-3 mr-1" />
@@ -107,17 +119,17 @@ export const ChatMessage = ({
             {onRegenerate && (
               <div className="flex items-center gap-1">
                 {showModelSelect ? (
-                  <>
+                  <div className="flex items-center gap-1 animate-fade-in">
                     <ModelSelector
                       value={regenerateModel}
                       onChange={setRegenerateModel}
-                      className="h-7 w-48"
+                      className="h-7 w-44 text-xs"
                     />
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={handleRegenerate}
-                      className="h-7 px-2"
+                      className="h-7 px-2 text-xs rounded-lg"
                     >
                       <RefreshCw className="h-3 w-3 mr-1" />
                       Go
@@ -126,17 +138,17 @@ export const ChatMessage = ({
                       variant="ghost"
                       size="sm"
                       onClick={() => setShowModelSelect(false)}
-                      className="h-7 px-2"
+                      className="h-7 px-2 text-xs rounded-lg"
                     >
                       Cancel
                     </Button>
-                  </>
+                  </div>
                 ) : (
                   <Button
                     variant="ghost"
                     size="sm"
                     onClick={() => setShowModelSelect(true)}
-                    className="h-7 px-2"
+                    className="h-7 px-2 text-xs rounded-lg"
                   >
                     <RefreshCw className="h-3 w-3 mr-1" />
                     Regenerate
@@ -147,6 +159,12 @@ export const ChatMessage = ({
           </div>
         )}
       </div>
-    </div>
+
+      {role === 'user' && (
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+          <User className="h-5 w-5" />
+        </div>
+      )}
+    </motion.div>
   );
 };
