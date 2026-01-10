@@ -116,12 +116,20 @@ export const useChat = (chatId: string, folderId: string) => {
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
+        const errorMessage = errorData.error || 'Failed to get response';
+        
         if (response.status === 429) {
-          toast.error('Rate limit exceeded. Please try again later.');
+          toast.error('Rate limit exceeded. Please wait a moment or try a different model.', {
+            duration: 5000,
+          });
         } else if (response.status === 402) {
-          toast.error('Payment required. Please add credits to continue.');
+          toast.error(errorMessage.includes('OpenAI') 
+            ? 'OpenAI billing issue. Add credits at platform.openai.com or use Gemini/Grok instead.'
+            : 'Payment required. Please add credits to continue.', {
+            duration: 8000,
+          });
         } else {
-          toast.error(errorData.error || 'Failed to get response');
+          toast.error(errorMessage);
         }
         setMessages(prev => prev.filter(m => m.id !== assistantId));
         setIsLoading(false);

@@ -82,6 +82,27 @@ async function streamOpenAI(
       stream: true,
     }),
   });
+  
+  // Check for quota/billing errors specifically
+  if (response.status === 429) {
+    const errorText = await response.text();
+    console.error('OpenAI 429 error:', errorText);
+    
+    try {
+      const errorData = JSON.parse(errorText);
+      if (errorData?.error?.code === 'insufficient_quota' || 
+          errorData?.error?.message?.includes('quota') ||
+          errorData?.error?.message?.includes('billing')) {
+        throw new Error('QUOTA_EXCEEDED');
+      }
+    } catch (parseError) {
+      if (parseError instanceof Error && parseError.message === 'QUOTA_EXCEEDED') {
+        throw parseError;
+      }
+    }
+    throw new Error('RATE_LIMITED');
+  }
+  
   return response;
 }
 
@@ -253,20 +274,49 @@ serve(async (req) => {
       ...messages.slice(-20),
     ];
 
-    // Route to appropriate provider
+    // Route to appropriate provider with error handling
     let response: Response;
-    switch (provider) {
-      case 'openai':
-        response = await streamOpenAI(contextMessages, model, apiKey);
-        break;
-      case 'google':
-        response = await streamGemini(contextMessages, model, apiKey);
-        break;
-      case 'xai':
-        response = await streamGrok(contextMessages, model, apiKey);
-        break;
-      default:
-        response = await streamOpenAI(contextMessages, model, apiKey);
+    try {
+      switch (provider) {
+        case 'openai':
+          response = await streamOpenAI(contextMessages, model, apiKey);
+          break;
+        case 'google':
+          response = await streamGemini(contextMessages, model, apiKey);
+          break;
+        case 'xai':
+          response = await streamGrok(contextMessages, model, apiKey);
+          break;
+        default:
+          response = await streamOpenAI(contextMessages, model, apiKey);
+      }
+    } catch (e) {
+      console.error('Provider error:', e);
+      
+      // Handle specific error types
+      if (e instanceof Error) {
+        if (e.message === 'QUOTA_EXCEEDED') {
+          return new Response(JSON.stringify({ 
+            error: 'OpenAI API quota exceeded. Please add billing credits at platform.openai.com/account/billing' 
+          }), {
+            status: 402,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
+        }
+        if (e.message === 'RATE_LIMITED') {
+          return new Response(JSON.stringify({ 
+            error: 'Rate limit exceeded. Please wait a moment and try again, or switch to a different model.' 
+          }), {
+            status: 429,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
+        }
+      }
+      
+      return new Response(JSON.stringify({ error: 'Failed to connect to AI provider' }), {
+        status: 500,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
     }
 
     if (!response.ok) {
