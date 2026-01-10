@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
-import { Send, Square } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Send, Square, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { ModelSelector } from '@/components/ModelSelector';
@@ -48,53 +49,67 @@ export const ChatInput = ({
   };
 
   return (
-    <div className="border-t bg-background p-4">
-      <div className="mx-auto max-w-4xl space-y-3">
-        <div className="flex items-center gap-2">
-          <ModelSelector
-            value={model}
-            onChange={onModelChange}
-            className="w-56"
-          />
+    <div className="border-t bg-background/80 backdrop-blur-xl p-4">
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="mx-auto max-w-3xl"
+      >
+        {/* Floating Input Card */}
+        <div className="glass rounded-2xl p-3 shadow-lg">
+          {/* Model Selector */}
+          <div className="flex items-center gap-2 mb-3 pb-3 border-b border-border/50">
+            <Sparkles className="h-4 w-4 text-muted-foreground" />
+            <span className="text-xs text-muted-foreground">Model:</span>
+            <ModelSelector
+              value={model}
+              onChange={onModelChange}
+              className="h-8 w-52 text-xs border-0 bg-transparent"
+            />
+          </div>
+
+          {/* Input Area */}
+          <div className="relative flex items-end gap-2">
+            <Textarea
+              ref={textareaRef}
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder="Type a message..."
+              className="min-h-[52px] max-h-[200px] resize-none border-0 bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 text-base placeholder:text-muted-foreground/60"
+              rows={1}
+              disabled={isLoading}
+            />
+            
+            <div className="shrink-0">
+              {isStreaming ? (
+                <Button
+                  onClick={onStop}
+                  size="icon"
+                  variant="destructive"
+                  className="h-10 w-10 rounded-xl animate-pulse-glow"
+                >
+                  <Square className="h-4 w-4" />
+                </Button>
+              ) : (
+                <Button
+                  onClick={handleSubmit}
+                  disabled={!content.trim() || isLoading}
+                  size="icon"
+                  className="h-10 w-10 rounded-xl transition-all hover:scale-105"
+                >
+                  <Send className="h-4 w-4" />
+                </Button>
+              )}
+            </div>
+          </div>
         </div>
 
-        <div className="relative flex items-end gap-2">
-          <Textarea
-            ref={textareaRef}
-            value={content}
-            onChange={(e) => setContent(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="Type a message..."
-            className="min-h-[48px] max-h-[200px] resize-none pr-12"
-            rows={1}
-            disabled={isLoading}
-          />
-          
-          {isStreaming ? (
-            <Button
-              onClick={onStop}
-              size="icon"
-              variant="destructive"
-              className="absolute right-2 bottom-2 h-8 w-8"
-            >
-              <Square className="h-4 w-4" />
-            </Button>
-          ) : (
-            <Button
-              onClick={handleSubmit}
-              disabled={!content.trim() || isLoading}
-              size="icon"
-              className="absolute right-2 bottom-2 h-8 w-8"
-            >
-              <Send className="h-4 w-4" />
-            </Button>
-          )}
-        </div>
-
-        <p className="text-xs text-center text-muted-foreground">
-          Press Enter to send, Shift+Enter for new line
+        {/* Helper Text */}
+        <p className="text-xs text-center text-muted-foreground mt-3">
+          Press <kbd className="px-1.5 py-0.5 rounded bg-muted text-[10px] font-mono">Enter</kbd> to send, <kbd className="px-1.5 py-0.5 rounded bg-muted text-[10px] font-mono">Shift+Enter</kbd> for new line
         </p>
-      </div>
+      </motion.div>
     </div>
   );
 };

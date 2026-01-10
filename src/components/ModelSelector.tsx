@@ -6,6 +6,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { AI_MODELS, getModelById } from '@/lib/models';
+import { cn } from '@/lib/utils';
 
 interface ModelSelectorProps {
   value: string;
@@ -18,21 +19,25 @@ export const ModelSelector = ({ value, onChange, className }: ModelSelectorProps
 
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger className={className}>
+      <SelectTrigger className={cn("rounded-xl", className)}>
         <SelectValue>
           {selectedModel ? (
             <span className="flex items-center gap-2">
               <span>{selectedModel.icon}</span>
-              <span>{selectedModel.name}</span>
+              <span className="truncate">{selectedModel.name}</span>
             </span>
           ) : (
             'Select model'
           )}
         </SelectValue>
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent className="glass-strong rounded-xl">
         {AI_MODELS.map((model) => (
-          <SelectItem key={model.id} value={model.id}>
+          <SelectItem 
+            key={model.id} 
+            value={model.id}
+            className="rounded-lg"
+          >
             <div className="flex items-center gap-2">
               <span>{model.icon}</span>
               <div className="flex flex-col">

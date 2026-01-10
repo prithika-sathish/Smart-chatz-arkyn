@@ -1,15 +1,28 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Plus, MessageSquare, ArrowLeft, Search, MoreVertical, Pencil, Trash2, Upload, FileText, X } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Plus, MessageSquare, ArrowLeft, Search, MoreVertical, Pencil, Trash2, Upload, FileText, X, Sparkles } from 'lucide-react';
 import { useChats } from '@/hooks/useChats';
 import { useDocuments } from '@/hooks/useDocuments';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { ThemeToggle } from '@/components/ThemeToggle';
+import { UserMenu } from '@/components/UserMenu';
 import { format } from 'date-fns';
+
+const containerVariants = {
+  hidden: { opacity: 0 },
+  show: {
+    opacity: 1,
+    transition: { staggerChildren: 0.05 }
+  }
+};
+
+const itemVariants = {
+  hidden: { opacity: 0, y: 10 },
+  show: { opacity: 1, y: 0 }
+};
 
 export default function FolderView() {
   const { folderId } = useParams<{ folderId: string }>();
@@ -38,100 +51,217 @@ export default function FolderView() {
 
   return (
     <div className="min-h-screen bg-background">
-      <header className="border-b">
-        <div className="container mx-auto flex items-center justify-between px-4 py-3">
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" size="icon" onClick={() => navigate('/')}><ArrowLeft className="h-4 w-4" /></Button>
-            <h1 className="text-xl font-bold">Folder</h1>
+      {/* Header */}
+      <header className="sticky top-0 z-50 glass border-b">
+        <div className="container mx-auto flex items-center justify-between px-6 py-4">
+          <div className="flex items-center gap-3">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => navigate('/')}
+              className="rounded-xl"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </Button>
+            <div className="flex items-center gap-3">
+              <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-primary/10">
+                <Sparkles className="w-5 h-5 text-primary" />
+              </div>
+              <h1 className="text-xl font-bold tracking-tight">Folder</h1>
+            </div>
           </div>
-          <ThemeToggle />
+          <UserMenu />
         </div>
       </header>
 
-      <main className="container mx-auto px-4 py-8 grid gap-8 lg:grid-cols-3">
-        <div className="lg:col-span-2 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl font-semibold">Chats</h2>
-            <Button onClick={handleNewChat}><Plus className="h-4 w-4 mr-2" /> New Chat</Button>
-          </div>
-          
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input placeholder="Search chats..." value={searchQuery} onChange={handleSearch} className="pl-10" />
+      <main className="container mx-auto px-6 py-8">
+        <div className="grid gap-8 lg:grid-cols-3">
+          {/* Chats Section */}
+          <div className="lg:col-span-2 space-y-6">
+            <motion.div
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
+            >
+              <div>
+                <h2 className="text-2xl font-bold tracking-tight">Chats</h2>
+                <p className="text-muted-foreground">Your conversations in this folder</p>
+              </div>
+              <Button onClick={handleNewChat} className="h-11 px-5 hover-lift">
+                <Plus className="h-4 w-4 mr-2" /> New Chat
+              </Button>
+            </motion.div>
+            
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ delay: 0.1 }}
+              className="relative"
+            >
+              <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input
+                placeholder="Search chats..."
+                value={searchQuery}
+                onChange={handleSearch}
+                className="pl-11 h-12 bg-muted/50 border-border/50 rounded-xl"
+              />
+            </motion.div>
+
+            {chats.length === 0 ? (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                className="text-center py-16"
+              >
+                <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-muted mb-4">
+                  <MessageSquare className="h-8 w-8 text-muted-foreground" />
+                </div>
+                <h3 className="text-lg font-semibold mb-2">No chats yet</h3>
+                <p className="text-muted-foreground mb-4">Start a new conversation</p>
+                <Button onClick={handleNewChat} className="hover-lift">
+                  <Plus className="h-4 w-4 mr-2" /> New Chat
+                </Button>
+              </motion.div>
+            ) : (
+              <motion.div
+                variants={containerVariants}
+                initial="hidden"
+                animate="show"
+                className="space-y-2"
+              >
+                {chats.map((chat) => (
+                  <motion.div
+                    key={chat.id}
+                    variants={itemVariants}
+                    className="group flex items-center gap-3 bg-card hover:bg-accent/50 border border-border/50 rounded-xl p-4 cursor-pointer transition-all duration-200"
+                    onClick={() => navigate(`/folder/${folderId}/chat/${chat.id}`)}
+                  >
+                    <div className="flex items-center justify-center w-10 h-10 rounded-lg bg-muted group-hover:bg-primary/10 transition-colors">
+                      <MessageSquare className="h-5 w-5 text-muted-foreground group-hover:text-primary" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <h3 className="font-medium truncate">{chat.title}</h3>
+                      <p className="text-xs text-muted-foreground">
+                        {format(new Date(chat.updated_at), 'MMM d, h:mm a')}
+                      </p>
+                    </div>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity"
+                        >
+                          <MoreVertical className="h-4 w-4" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="glass-strong">
+                        <DropdownMenuItem onClick={(e) => { e.stopPropagation(); setEditingChat({ id: chat.id, title: chat.title }); }}>
+                          <Pencil className="h-4 w-4 mr-2" /> Rename
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          className="text-destructive focus:text-destructive"
+                          onClick={(e) => { e.stopPropagation(); deleteChat(chat.id); }}
+                        >
+                          <Trash2 className="h-4 w-4 mr-2" /> Delete
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </motion.div>
+                ))}
+              </motion.div>
+            )}
           </div>
 
-          {chats.length === 0 ? (
-            <div className="text-center py-12">
-              <MessageSquare className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
-              <p className="text-muted-foreground">No chats yet. Create one to start chatting!</p>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {chats.map((chat) => (
-                <Card key={chat.id} className="cursor-pointer hover:bg-muted/50" onClick={() => navigate(`/folder/${folderId}/chat/${chat.id}`)}>
-                  <CardHeader className="flex flex-row items-center justify-between py-3">
-                    <div className="flex items-center gap-2">
-                      <MessageSquare className="h-4 w-4" />
-                      <span className="font-medium">{chat.title}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs text-muted-foreground">{format(new Date(chat.updated_at), 'MMM d')}</span>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
-                          <Button variant="ghost" size="icon" className="h-8 w-8"><MoreVertical className="h-4 w-4" /></Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent>
-                          <DropdownMenuItem onClick={(e) => { e.stopPropagation(); setEditingChat({ id: chat.id, title: chat.title }); }}>
-                            <Pencil className="h-4 w-4 mr-2" /> Rename
-                          </DropdownMenuItem>
-                          <DropdownMenuItem className="text-destructive" onClick={(e) => { e.stopPropagation(); deleteChat(chat.id); }}>
-                            <Trash2 className="h-4 w-4 mr-2" /> Delete
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                  </CardHeader>
-                </Card>
-              ))}
-            </div>
-          )}
-        </div>
+          {/* Documents Section */}
+          <div className="space-y-6">
+            <motion.div
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="flex items-center justify-between"
+            >
+              <div>
+                <h2 className="text-xl font-bold tracking-tight">Documents</h2>
+                <p className="text-sm text-muted-foreground">Context files</p>
+              </div>
+              <label>
+                <input
+                  type="file"
+                  className="hidden"
+                  accept=".pdf,.docx,.txt"
+                  onChange={handleFileUpload}
+                  disabled={uploading}
+                />
+                <Button asChild disabled={uploading} size="sm" className="hover-lift">
+                  <span>
+                    <Upload className="h-4 w-4 mr-2" />
+                    {uploading ? 'Uploading...' : 'Upload'}
+                  </span>
+                </Button>
+              </label>
+            </motion.div>
 
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl font-semibold">Documents</h2>
-            <label>
-              <input type="file" className="hidden" accept=".pdf,.docx,.txt" onChange={handleFileUpload} disabled={uploading} />
-              <Button asChild disabled={uploading}><span><Upload className="h-4 w-4 mr-2" /> {uploading ? 'Uploading...' : 'Upload'}</span></Button>
-            </label>
-          </div>
-
-          {documents.length === 0 ? (
-            <Card><CardContent className="py-8 text-center text-muted-foreground">No documents. Upload files to use as context.</CardContent></Card>
-          ) : (
-            <div className="space-y-2">
-              {documents.map((doc) => (
-                <Card key={doc.id}>
-                  <CardContent className="flex items-center justify-between py-3">
-                    <div className="flex items-center gap-2 truncate">
-                      <FileText className="h-4 w-4 shrink-0" />
-                      <span className="truncate text-sm">{doc.name}</span>
+            {documents.length === 0 ? (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                className="text-center py-12 border border-dashed border-border/50 rounded-xl"
+              >
+                <FileText className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
+                <p className="text-sm text-muted-foreground">No documents yet</p>
+                <p className="text-xs text-muted-foreground">Upload files for context</p>
+              </motion.div>
+            ) : (
+              <motion.div
+                variants={containerVariants}
+                initial="hidden"
+                animate="show"
+                className="space-y-2"
+              >
+                {documents.map((doc) => (
+                  <motion.div
+                    key={doc.id}
+                    variants={itemVariants}
+                    className="group flex items-center gap-3 bg-card border border-border/50 rounded-xl p-3"
+                  >
+                    <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-muted">
+                      <FileText className="h-4 w-4 text-muted-foreground" />
                     </div>
-                    <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={() => deleteDocument(doc.id)}>
-                      <X className="h-4 w-4" />
+                    <span className="flex-1 truncate text-sm">{doc.name}</span>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity"
+                      onClick={() => deleteDocument(doc.id)}
+                    >
+                      <X className="h-3 w-3" />
                     </Button>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          )}
+                  </motion.div>
+                ))}
+              </motion.div>
+            )}
+          </div>
         </div>
 
+        {/* Edit Dialog */}
         <Dialog open={!!editingChat} onOpenChange={() => setEditingChat(null)}>
-          <DialogContent>
-            <DialogHeader><DialogTitle>Rename Chat</DialogTitle></DialogHeader>
-            <Input value={editingChat?.title || ''} onChange={(e) => setEditingChat(prev => prev ? { ...prev, title: e.target.value } : null)} />
-            <Button onClick={() => { if (editingChat) { updateChat(editingChat.id, editingChat.title); setEditingChat(null); } }}>Save</Button>
+          <DialogContent className="glass-strong">
+            <DialogHeader>
+              <DialogTitle>Rename Chat</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4 pt-4">
+              <Input
+                value={editingChat?.title || ''}
+                onChange={(e) => setEditingChat(prev => prev ? { ...prev, title: e.target.value } : null)}
+                className="h-12"
+              />
+              <Button
+                onClick={() => { if (editingChat) { updateChat(editingChat.id, editingChat.title); setEditingChat(null); } }}
+                className="w-full h-11"
+              >
+                Save
+              </Button>
+            </div>
           </DialogContent>
         </Dialog>
       </main>
