@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Plus, MessageSquare, ArrowLeft, Search, MoreVertical, Pencil, Trash2, Upload, FileText, X, Sparkles, Loader2 } from 'lucide-react';
+import { Plus, MessageSquare, ArrowLeft, Search, MoreVertical, Pencil, Trash2, Upload, FileText, X, Sparkles, Loader2, RefreshCw } from 'lucide-react';
 import { useChats } from '@/hooks/useChats';
 import { useDocuments } from '@/hooks/useDocuments';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,8 @@ import { DropZone } from '@/components/DropZone';
 import { UserMenu } from '@/components/UserMenu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { format } from 'date-fns';
+import { supabase } from '@/integrations/supabase/client';
+import { toast } from 'sonner';
 
 const containerVariants = {
   hidden: { opacity: 0 },
@@ -33,8 +35,31 @@ export default function FolderView() {
   const { documents, loading: docsLoading, uploading, loadDocuments, uploadDocument, deleteDocument } = useDocuments(folderId!);
   const [searchQuery, setSearchQuery] = useState('');
   const [editingChat, setEditingChat] = useState<{ id: string; title: string } | null>(null);
+  const [reprocessingId, setReprocessingId] = useState<string | null>(null);
 
   useEffect(() => { loadChats(); loadDocuments(); }, [loadChats, loadDocuments]);
+
+  const handleReprocessDocument = async (docId: string) => {
+    setReprocessingId(docId);
+    try {
+      // Update status to processing
+      await supabase.from('documents').update({ status: 'processing' }).eq('id', docId);
+      
+      // Call process-document function
+      const { error } = await supabase.functions.invoke('process-document', {
+        body: { documentId: docId }
+      });
+      
+      if (error) throw error;
+      toast.success('Document reprocessing started');
+      loadDocuments();
+    } catch (err) {
+      console.error('Reprocess error:', err);
+      toast.error('Failed to reprocess document');
+    } finally {
+      setReprocessingId(null);
+    }
+  };
 
   const handleNewChat = async () => {
     const chat = await createChat();
@@ -266,7 +291,7 @@ export default function FolderView() {
                       className="group flex items-center gap-3 bg-card border border-border/50 rounded-xl p-3"
                     >
                       <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-muted">
-                        {doc.status === 'processing' ? (
+                        {doc.status === 'processing' || reprocessingId === doc.id ? (
                           <Loader2 className="h-4 w-4 text-muted-foreground animate-spin" />
                         ) : (
                           <FileText className="h-4 w-4 text-muted-foreground" />
@@ -278,17 +303,32 @@ export default function FolderView() {
                           <span className="text-xs text-muted-foreground">Processing...</span>
                         )}
                         {doc.status === 'failed' && (
-                          <span className="text-xs text-destructive">Failed</span>
+                          <span className="text-xs text-destructive">Failed - click reprocess</span>
+                        )}
+                        {doc.status === 'completed' && (
+                          <span className="text-xs text-green-600">Ready</span>
                         )}
                       </div>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity duration-150"
-                        onClick={() => deleteDocument(doc.id)}
-                      >
-                        <X className="h-3 w-3" />
-                      </Button>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity duration-150"
+                          onClick={() => handleReprocessDocument(doc.id)}
+                          disabled={reprocessingId === doc.id}
+                          title="Reprocess document"
+                        >
+                          <RefreshCw className={`h-3 w-3 ${reprocessingId === doc.id ? 'animate-spin' : ''}`} />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity duration-150"
+                          onClick={() => deleteDocument(doc.id)}
+                        >
+                          <X className="h-3 w-3" />
+                        </Button>
+                      </div>
                     </motion.div>
                   ))}
                 </motion.div>
