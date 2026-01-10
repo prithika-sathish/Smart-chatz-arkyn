@@ -1,34 +1,36 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Plus, MessageSquare, ArrowLeft, Search, MoreVertical, Pencil, Trash2, Upload, FileText, X, Sparkles } from 'lucide-react';
+import { Plus, MessageSquare, ArrowLeft, Search, MoreVertical, Pencil, Trash2, Upload, FileText, X, Sparkles, Loader2 } from 'lucide-react';
 import { useChats } from '@/hooks/useChats';
 import { useDocuments } from '@/hooks/useDocuments';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropZone } from '@/components/DropZone';
 import { UserMenu } from '@/components/UserMenu';
+import { Skeleton } from '@/components/ui/skeleton';
 import { format } from 'date-fns';
 
 const containerVariants = {
   hidden: { opacity: 0 },
   show: {
     opacity: 1,
-    transition: { staggerChildren: 0.05 }
+    transition: { staggerChildren: 0.02 }
   }
 };
 
 const itemVariants = {
-  hidden: { opacity: 0, y: 10 },
-  show: { opacity: 1, y: 0 }
+  hidden: { opacity: 0, y: 8 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.15 } }
 };
 
 export default function FolderView() {
   const { folderId } = useParams<{ folderId: string }>();
   const navigate = useNavigate();
   const { chats, loading, loadChats, createChat, updateChat, deleteChat, searchChats } = useChats(folderId!);
-  const { documents, uploading, loadDocuments, uploadDocument, deleteDocument } = useDocuments(folderId!);
+  const { documents, loading: docsLoading, uploading, loadDocuments, uploadDocument, deleteDocument } = useDocuments(folderId!);
   const [searchQuery, setSearchQuery] = useState('');
   const [editingChat, setEditingChat] = useState<{ id: string; title: string } | null>(null);
 
@@ -39,14 +41,23 @@ export default function FolderView() {
     if (chat) navigate(`/folder/${folderId}/chat/${chat.id}`);
   };
 
-  const handleSearch = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setSearchQuery(e.target.value);
-    searchChats(e.target.value);
-  };
+  const handleSearch = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const value = e.target.value;
+    setSearchQuery(value);
+    // Debounced search
+    const timer = setTimeout(() => searchChats(value), 150);
+    return () => clearTimeout(timer);
+  }, [searchChats]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) await uploadDocument(file);
+  };
+
+  const handleFilesDropped = async (files: File[]) => {
+    for (const file of files) {
+      await uploadDocument(file);
+    }
   };
 
   return (
@@ -81,6 +92,7 @@ export default function FolderView() {
             <motion.div
               initial={{ opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2 }}
               className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
             >
               <div>
@@ -95,7 +107,7 @@ export default function FolderView() {
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              transition={{ delay: 0.1 }}
+              transition={{ delay: 0.05, duration: 0.2 }}
               className="relative"
             >
               <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -107,10 +119,23 @@ export default function FolderView() {
               />
             </motion.div>
 
-            {chats.length === 0 ? (
+            {loading ? (
+              <div className="space-y-2">
+                {[1, 2, 3].map((i) => (
+                  <div key={i} className="flex items-center gap-3 bg-card border border-border/50 rounded-xl p-4">
+                    <Skeleton className="h-10 w-10 rounded-lg" />
+                    <div className="flex-1 space-y-2">
+                      <Skeleton className="h-4 w-32" />
+                      <Skeleton className="h-3 w-24" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : chats.length === 0 ? (
               <motion.div
                 initial={{ opacity: 0, scale: 0.95 }}
                 animate={{ opacity: 1, scale: 1 }}
+                transition={{ duration: 0.2 }}
                 className="text-center py-16"
               >
                 <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-muted mb-4">
@@ -133,10 +158,10 @@ export default function FolderView() {
                   <motion.div
                     key={chat.id}
                     variants={itemVariants}
-                    className="group flex items-center gap-3 bg-card hover:bg-accent/50 border border-border/50 rounded-xl p-4 cursor-pointer transition-all duration-200"
+                    className="group flex items-center gap-3 bg-card hover:bg-accent/50 border border-border/50 rounded-xl p-4 cursor-pointer transition-colors duration-150"
                     onClick={() => navigate(`/folder/${folderId}/chat/${chat.id}`)}
                   >
-                    <div className="flex items-center justify-center w-10 h-10 rounded-lg bg-muted group-hover:bg-primary/10 transition-colors">
+                    <div className="flex items-center justify-center w-10 h-10 rounded-lg bg-muted group-hover:bg-primary/10 transition-colors duration-150">
                       <MessageSquare className="h-5 w-5 text-muted-foreground group-hover:text-primary" />
                     </div>
                     <div className="flex-1 min-w-0">
@@ -150,7 +175,7 @@ export default function FolderView() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity"
+                          className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity duration-150"
                         >
                           <MoreVertical className="h-4 w-4" />
                         </Button>
@@ -178,11 +203,12 @@ export default function FolderView() {
             <motion.div
               initial={{ opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2 }}
               className="flex items-center justify-between"
             >
               <div>
                 <h2 className="text-xl font-bold tracking-tight">Documents</h2>
-                <p className="text-sm text-muted-foreground">Context files</p>
+                <p className="text-sm text-muted-foreground">Context for all chats</p>
               </div>
               <label>
                 <input
@@ -194,52 +220,80 @@ export default function FolderView() {
                 />
                 <Button asChild disabled={uploading} size="sm" className="hover-lift">
                   <span>
-                    <Upload className="h-4 w-4 mr-2" />
+                    {uploading ? (
+                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    ) : (
+                      <Upload className="h-4 w-4 mr-2" />
+                    )}
                     {uploading ? 'Uploading...' : 'Upload'}
                   </span>
                 </Button>
               </label>
             </motion.div>
 
-            {documents.length === 0 ? (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                className="text-center py-12 border border-dashed border-border/50 rounded-xl"
-              >
-                <FileText className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-                <p className="text-sm text-muted-foreground">No documents yet</p>
-                <p className="text-xs text-muted-foreground">Upload files for context</p>
-              </motion.div>
-            ) : (
-              <motion.div
-                variants={containerVariants}
-                initial="hidden"
-                animate="show"
-                className="space-y-2"
-              >
-                {documents.map((doc) => (
-                  <motion.div
-                    key={doc.id}
-                    variants={itemVariants}
-                    className="group flex items-center gap-3 bg-card border border-border/50 rounded-xl p-3"
-                  >
-                    <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-muted">
-                      <FileText className="h-4 w-4 text-muted-foreground" />
+            <DropZone onFilesDropped={handleFilesDropped} className="min-h-[200px]">
+              {docsLoading ? (
+                <div className="space-y-2">
+                  {[1, 2].map((i) => (
+                    <div key={i} className="flex items-center gap-3 bg-card border border-border/50 rounded-xl p-3">
+                      <Skeleton className="h-9 w-9 rounded-lg" />
+                      <Skeleton className="h-4 flex-1" />
                     </div>
-                    <span className="flex-1 truncate text-sm">{doc.name}</span>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity"
-                      onClick={() => deleteDocument(doc.id)}
+                  ))}
+                </div>
+              ) : documents.length === 0 ? (
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: 0.2 }}
+                  className="text-center py-12 border border-dashed border-border/50 rounded-xl"
+                >
+                  <FileText className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
+                  <p className="text-sm text-muted-foreground">No documents yet</p>
+                  <p className="text-xs text-muted-foreground">Drop files here or click Upload</p>
+                </motion.div>
+              ) : (
+                <motion.div
+                  variants={containerVariants}
+                  initial="hidden"
+                  animate="show"
+                  className="space-y-2"
+                >
+                  {documents.map((doc) => (
+                    <motion.div
+                      key={doc.id}
+                      variants={itemVariants}
+                      className="group flex items-center gap-3 bg-card border border-border/50 rounded-xl p-3"
                     >
-                      <X className="h-3 w-3" />
-                    </Button>
-                  </motion.div>
-                ))}
-              </motion.div>
-            )}
+                      <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-muted">
+                        {doc.status === 'processing' ? (
+                          <Loader2 className="h-4 w-4 text-muted-foreground animate-spin" />
+                        ) : (
+                          <FileText className="h-4 w-4 text-muted-foreground" />
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <span className="text-sm truncate block">{doc.name}</span>
+                        {doc.status === 'processing' && (
+                          <span className="text-xs text-muted-foreground">Processing...</span>
+                        )}
+                        {doc.status === 'failed' && (
+                          <span className="text-xs text-destructive">Failed</span>
+                        )}
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity duration-150"
+                        onClick={() => deleteDocument(doc.id)}
+                      >
+                        <X className="h-3 w-3" />
+                      </Button>
+                    </motion.div>
+                  ))}
+                </motion.div>
+              )}
+            </DropZone>
           </div>
         </div>
 

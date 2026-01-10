@@ -1,17 +1,18 @@
 import { useState, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { Send, Square, Sparkles } from 'lucide-react';
+import { Send, Square, Sparkles, Paperclip, X, FileText, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { ModelSelector } from '@/components/ModelSelector';
 
 interface ChatInputProps {
-  onSend: (content: string, model: string) => void;
+  onSend: (content: string, model: string, files?: File[]) => void;
   onStop?: () => void;
   isLoading: boolean;
   isStreaming: boolean;
   model: string;
   onModelChange: (model: string) => void;
+  isUploading?: boolean;
 }
 
 export const ChatInput = ({
@@ -21,9 +22,12 @@ export const ChatInput = ({
   isStreaming,
   model,
   onModelChange,
+  isUploading = false,
 }: ChatInputProps) => {
   const [content, setContent] = useState('');
+  const [attachedFiles, setAttachedFiles] = useState<File[]>([]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (textareaRef.current) {
@@ -33,9 +37,10 @@ export const ChatInput = ({
   }, [content]);
 
   const handleSubmit = () => {
-    if (!content.trim() || isLoading) return;
-    onSend(content.trim(), model);
+    if ((!content.trim() && attachedFiles.length === 0) || isLoading) return;
+    onSend(content.trim(), model, attachedFiles.length > 0 ? attachedFiles : undefined);
     setContent('');
+    setAttachedFiles([]);
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
@@ -48,11 +53,26 @@ export const ChatInput = ({
     }
   };
 
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length > 0) {
+      setAttachedFiles(prev => [...prev, ...files]);
+    }
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const removeFile = (index: number) => {
+    setAttachedFiles(prev => prev.filter((_, i) => i !== index));
+  };
+
   return (
     <div className="border-t bg-background/80 backdrop-blur-xl p-4">
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.2 }}
         className="mx-auto max-w-3xl"
       >
         {/* Floating Input Card */}
@@ -68,8 +88,56 @@ export const ChatInput = ({
             />
           </div>
 
+          {/* Attached Files */}
+          {attachedFiles.length > 0 && (
+            <div className="flex flex-wrap gap-2 mb-3 pb-3 border-b border-border/50">
+              {attachedFiles.map((file, index) => (
+                <div
+                  key={`${file.name}-${index}`}
+                  className="flex items-center gap-1.5 px-2 py-1 bg-muted rounded-lg text-sm"
+                >
+                  {isUploading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-muted-foreground" />
+                  ) : (
+                    <FileText className="w-3.5 h-3.5 text-muted-foreground" />
+                  )}
+                  <span className="max-w-[120px] truncate">{file.name}</span>
+                  {!isUploading && (
+                    <button
+                      type="button"
+                      onClick={() => removeFile(index)}
+                      className="p-0.5 hover:bg-background rounded transition-colors"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
           {/* Input Area */}
           <div className="relative flex items-end gap-2">
+            {/* Attachment Button */}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isLoading || isUploading}
+              className="h-10 w-10 shrink-0 rounded-xl"
+            >
+              <Paperclip className="h-4 w-4" />
+            </Button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept=".pdf,.docx,.txt"
+              onChange={handleFileSelect}
+              className="hidden"
+            />
+
             <Textarea
               ref={textareaRef}
               value={content}
@@ -94,11 +162,15 @@ export const ChatInput = ({
               ) : (
                 <Button
                   onClick={handleSubmit}
-                  disabled={!content.trim() || isLoading}
+                  disabled={(!content.trim() && attachedFiles.length === 0) || isLoading || isUploading}
                   size="icon"
-                  className="h-10 w-10 rounded-xl transition-all hover:scale-105"
+                  className="h-10 w-10 rounded-xl transition-all duration-150 hover:scale-105"
                 >
-                  <Send className="h-4 w-4" />
+                  {isUploading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Send className="h-4 w-4" />
+                  )}
                 </Button>
               )}
             </div>

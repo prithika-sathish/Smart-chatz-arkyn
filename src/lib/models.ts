@@ -1,52 +1,55 @@
 export interface AIModel {
   id: string;
   name: string;
-  provider: string;
+  provider: 'openai' | 'google' | 'xai';
   description: string;
   icon: string;
 }
 
 export const AI_MODELS: AIModel[] = [
+  // OpenAI Models
   {
-    id: 'google/gemini-3-flash-preview',
-    name: 'Gemini 3 Flash',
-    provider: 'Google',
-    description: 'Fast and capable for efficient tasks',
-    icon: '✨',
-  },
-  {
-    id: 'google/gemini-2.5-pro',
-    name: 'Gemini 2.5 Pro',
-    provider: 'Google',
-    description: 'Top-tier reasoning and multimodal',
-    icon: '🌟',
-  },
-  {
-    id: 'google/gemini-2.5-flash',
-    name: 'Gemini 2.5 Flash',
-    provider: 'Google',
-    description: 'Balanced speed and quality',
-    icon: '⚡',
-  },
-  {
-    id: 'openai/gpt-5',
-    name: 'GPT-5',
-    provider: 'OpenAI',
-    description: 'Powerful reasoning and multimodal',
+    id: 'gpt-4o',
+    name: 'GPT-4o',
+    provider: 'openai',
+    description: 'Most capable OpenAI model',
     icon: '🧠',
   },
   {
-    id: 'openai/gpt-5-mini',
-    name: 'GPT-5 Mini',
-    provider: 'OpenAI',
-    description: 'Fast with strong capabilities',
+    id: 'gpt-4o-mini',
+    name: 'GPT-4o Mini',
+    provider: 'openai',
+    description: 'Fast and efficient',
+    icon: '⚡',
+  },
+  // Google Models
+  {
+    id: 'gemini-2.0-flash',
+    name: 'Gemini 2.0 Flash',
+    provider: 'google',
+    description: 'Latest Gemini, ultra fast',
+    icon: '✨',
+  },
+  {
+    id: 'gemini-1.5-pro',
+    name: 'Gemini 1.5 Pro',
+    provider: 'google',
+    description: 'Powerful reasoning',
+    icon: '🌟',
+  },
+  // xAI Models
+  {
+    id: 'grok-3',
+    name: 'Grok 3',
+    provider: 'xai',
+    description: 'Most capable Grok model',
     icon: '🚀',
   },
   {
-    id: 'openai/gpt-5.2',
-    name: 'GPT-5.2',
-    provider: 'OpenAI',
-    description: 'Enhanced reasoning capabilities',
+    id: 'grok-3-mini',
+    name: 'Grok 3 Mini',
+    provider: 'xai',
+    description: 'Fast thinking mode',
     icon: '💡',
   },
 ];
@@ -57,15 +60,28 @@ export const getModelById = (id: string): AIModel | undefined => {
 
 export const getProviderColor = (provider: string): string => {
   switch (provider) {
-    case 'Google':
-      return 'text-blue-500';
-    case 'OpenAI':
+    case 'openai':
       return 'text-green-500';
-    case 'Anthropic':
-      return 'text-orange-500';
-    case 'xAI':
+    case 'google':
+      return 'text-blue-500';
+    case 'xai':
       return 'text-purple-500';
     default:
       return 'text-muted-foreground';
   }
 };
+
+export const getProviderName = (provider: string): string => {
+  switch (provider) {
+    case 'openai':
+      return 'OpenAI';
+    case 'google':
+      return 'Google';
+    case 'xai':
+      return 'xAI';
+    default:
+      return provider;
+  }
+};
+
+export const DEFAULT_MODEL = 'gpt-4o';
