@@ -261,9 +261,23 @@ serve(async (req) => {
 
     // Fetch document context
     const documentContext = await fetchDocumentContext(supabase, user.id, folderId, chatId);
+    console.log('Document context length:', documentContext?.length || 0);
+    if (documentContext) {
+      console.log('Document context preview:', documentContext.substring(0, 200));
+    }
 
     // Build system prompt with document context
-    let systemPrompt = `You are a helpful AI assistant. Be concise, accurate, and friendly.`;
+    let systemPrompt = `You are a helpful AI assistant. Be concise, accurate, and friendly.
+
+IMPORTANT FORMATTING RULES:
+- Never use markdown formatting in your responses
+- Do not use asterisks (*) for emphasis or bold text
+- Do not use hashtags (#) for headers
+- Do not use backticks for code blocks
+- Write in plain, natural conversational text
+- Use line breaks and paragraphs for structure instead of markdown symbols
+- Speak naturally like a human would in conversation`;
+
     if (documentContext) {
       systemPrompt += `\n\nYou have access to the following document context. Use this information to answer questions when relevant:\n\n${documentContext}`;
     }
