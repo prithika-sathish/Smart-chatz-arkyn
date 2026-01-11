@@ -68,7 +68,7 @@ export const ChatInput = ({
   };
 
   return (
-    <div className="border-t bg-background/80 backdrop-blur-xl p-4">
+    <div className="glass-input-area p-4">
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
@@ -76,9 +76,9 @@ export const ChatInput = ({
         className="mx-auto max-w-4xl"
       >
         {/* Floating Input Card */}
-        <div className="glass rounded-2xl p-3 shadow-lg">
+        <div className="glass-glossy rounded-2xl p-3 shadow-lg">
           {/* Model Selector */}
-          <div className="flex items-center gap-2 mb-3 pb-3 border-b border-border/50">
+          <div className="flex items-center gap-2 mb-3 pb-3 border-b border-border/30">
             <Sparkles className="h-4 w-4 text-muted-foreground shrink-0" />
             <span className="text-xs text-muted-foreground shrink-0">Models:</span>
             <MultiModelSelector
@@ -91,11 +91,11 @@ export const ChatInput = ({
 
           {/* Attached Files */}
           {attachedFiles.length > 0 && (
-            <div className="flex flex-wrap gap-2 mb-3 pb-3 border-b border-border/50">
+            <div className="flex flex-wrap gap-2 mb-3 pb-3 border-b border-border/30">
               {attachedFiles.map((file, index) => (
                 <div
                   key={`${file.name}-${index}`}
-                  className="flex items-center gap-1.5 px-2 py-1 bg-muted rounded-lg text-sm"
+                  className="flex items-center gap-1.5 px-2 py-1 glass-glossy-sm rounded-lg text-sm"
                 >
                   {isUploading ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-muted-foreground" />

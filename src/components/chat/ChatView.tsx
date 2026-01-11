@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowLeft, FileText, Sparkles } from 'lucide-react';
@@ -7,11 +7,11 @@ import { ChatMessage } from './ChatMessage';
 import { ChatInput } from './ChatInput';
 import { ChatDocumentsList } from './ChatDocumentsList';
 import { SplitResponse } from './SplitResponse';
-import { ExportPanel } from './ExportPanel';
 import { DropZone } from '@/components/DropZone';
 import { useChat, Message } from '@/hooks/useChat';
 import { Skeleton } from '@/components/ui/skeleton';
 import { UserMenu } from '@/components/UserMenu';
+import { TokenUsageMeter } from '@/components/TokenUsageMeter';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
@@ -182,11 +182,32 @@ export const ChatView = () => {
 
   const messageGroups = groupedMessages();
 
+  // Calculate token usage by model
+  const tokenUsage = useMemo(() => {
+    const byModel: Record<string, number> = {};
+    let total = 0;
+    
+    // Estimate tokens based on content length (rough approximation: 1 token ≈ 4 chars)
+    messages.forEach(msg => {
+      const estimatedTokens = Math.ceil(msg.content.length / 4);
+      total += estimatedTokens;
+      
+      if (msg.model) {
+        byModel[msg.model] = (byModel[msg.model] || 0) + estimatedTokens;
+      }
+    });
+
+    return {
+      total,
+      byModel: Object.entries(byModel).map(([model, tokens]) => ({ model, tokens })),
+    };
+  }, [messages]);
+
   return (
     <DropZone onFilesDropped={handleFilesDropped} className="flex flex-col h-full">
       <div className="flex flex-col h-full bg-background">
         {/* Header */}
-        <header className="sticky top-0 z-50 glass border-b">
+        <header className="sticky top-0 z-50 glass-header">
           <div className="flex items-center justify-between px-4 lg:px-6 py-3">
             <div className="flex items-center gap-3">
               <Button
@@ -198,12 +219,12 @@ export const ChatView = () => {
                 <ArrowLeft className="h-5 w-5" />
               </Button>
               <div className="flex items-center gap-3">
-                <div className="flex items-center justify-center w-9 h-9 rounded-xl bg-primary/10">
+                <div className="flex items-center justify-center w-9 h-9 rounded-xl glass-glossy-sm">
                   <Sparkles className="w-4 h-4 text-primary" />
                 </div>
                 <h1 className="font-semibold">Chat</h1>
                 {chatDocs.length > 0 && (
-                  <div className="flex items-center gap-1 px-2 py-1 bg-muted rounded-lg text-xs text-muted-foreground">
+                  <div className="flex items-center gap-1 px-2 py-1 glass-glossy-sm rounded-lg text-xs text-muted-foreground">
                     <FileText className="w-3 h-3" />
                     <span>{chatDocs.length} doc{chatDocs.length > 1 ? 's' : ''}</span>
                   </div>
@@ -211,7 +232,13 @@ export const ChatView = () => {
               </div>
             </div>
 
-            <UserMenu />
+            <div className="flex items-center gap-3">
+              <TokenUsageMeter 
+                totalTokens={tokenUsage.total} 
+                byModel={tokenUsage.byModel}
+              />
+              <UserMenu />
+            </div>
           </div>
         </header>
 
@@ -313,12 +340,6 @@ export const ChatView = () => {
               </motion.div>
             )}
 
-            {/* Export Panel - at the end of messages */}
-            {messages.length > 0 && !isStreaming && (
-              <div className="flex justify-center mt-8 mb-4">
-                <ExportPanel messages={messages} />
-              </div>
-            )}
 
             <div ref={messagesEndRef} />
           </div>
