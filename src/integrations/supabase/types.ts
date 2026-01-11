@@ -373,21 +373,37 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      hybrid_search: {
-        Args: {
-          match_count?: number
-          match_folder_id: string
-          query_embedding: string
-          query_text: string
-        }
-        Returns: {
-          content: string
-          document_id: string
-          id: string
-          keyword_rank: number
-          similarity: number
-        }[]
-      }
+      hybrid_search:
+        | {
+            Args: {
+              match_count?: number
+              match_folder_id: string
+              query_embedding: string
+              query_text: string
+            }
+            Returns: {
+              content: string
+              document_id: string
+              id: string
+              keyword_rank: number
+              similarity: number
+            }[]
+          }
+        | {
+            Args: {
+              match_count?: number
+              match_folder_id: string
+              query_embedding: string
+              query_text: string
+            }
+            Returns: {
+              content: string
+              document_id: string
+              id: string
+              keyword_rank: number
+              similarity: number
+            }[]
+          }
     }
     Enums: {
       [_ in never]: never
