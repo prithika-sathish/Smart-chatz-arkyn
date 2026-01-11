@@ -143,19 +143,15 @@ async function extractTextWithOpenAI(fileData: Blob, fileName: string): Promise<
   }
 }
 
-// Split text into chunks
-function splitIntoChunks(text: string, chunkSize = 2000, overlap = 200): string[] {
-  const chunks: string[] = [];
+// Generator function to stream chunks one at a time (memory-efficient)
+function* generateChunks(text: string, chunkSize = 2000, overlap = 200): Generator<string> {
   let start = 0;
-  
   while (start < text.length) {
     const end = Math.min(start + chunkSize, text.length);
-    chunks.push(text.slice(start, end));
+    yield text.slice(start, end);
     start = end - overlap;
     if (start >= text.length) break;
   }
-  
-  return chunks;
 }
 
 // Process a folder document
@@ -239,47 +235,57 @@ async function processFolderDocument(
     processing_stage: 'chunking',
   }).eq('id', doc.id);
   
-  // Free memory before chunking
+  // Store text length before streaming
   const textLength = extractedText.length;
+  console.log('[Worker] Starting streaming chunk insertion for', textLength, 'chars');
   
-  // Split into chunks
-  const chunks = splitIntoChunks(extractedText);
-  console.log('[Worker] Created', chunks.length, 'chunks from', textLength, 'chars');
-  
-  // Free large text from memory
-  extractedText = '';
-  
-  // Delete old chunks
+  // Delete old chunks before inserting new ones
   await serviceSupabase
     .from('document_chunks')
     .delete()
     .eq('document_id', doc.id);
   
-  // Insert chunks in batches of 10 to avoid memory issues
-  const BATCH_SIZE = 10;
-  for (let i = 0; i < chunks.length; i += BATCH_SIZE) {
-    const batch = chunks.slice(i, i + BATCH_SIZE);
-    const chunkRecords = batch.map((content, batchIndex) => ({
+  // Stream chunks and insert in small batches to minimize memory usage
+  const BATCH_SIZE = 5;
+  let chunkIndex = 0;
+  let batch: { document_id: string; folder_id: string; user_id: string; content: string; chunk_index: number }[] = [];
+  
+  for (const content of generateChunks(extractedText)) {
+    batch.push({
       document_id: doc.id,
       folder_id: doc.folder_id,
       user_id: doc.user_id,
       content,
-      chunk_index: i + batchIndex,
-    }));
+      chunk_index: chunkIndex++,
+    });
     
-    const { error: insertError } = await serviceSupabase
-      .from('document_chunks')
-      .insert(chunkRecords);
-    
-    if (insertError) {
-      throw new Error(`Failed to insert chunk batch ${i}: ${insertError.message}`);
+    if (batch.length >= BATCH_SIZE) {
+      const { error: insertError } = await serviceSupabase
+        .from('document_chunks')
+        .insert(batch);
+      
+      if (insertError) {
+        throw new Error(`Failed to insert chunk batch at index ${chunkIndex - BATCH_SIZE}: ${insertError.message}`);
+      }
+      batch = []; // Clear batch from memory
     }
-    
-    // Clear batch from memory
-    batch.length = 0;
   }
   
-  console.log('[Worker] All chunks inserted successfully');
+  // Insert remaining chunks
+  if (batch.length > 0) {
+    const { error: insertError } = await serviceSupabase
+      .from('document_chunks')
+      .insert(batch);
+    
+    if (insertError) {
+      throw new Error(`Failed to insert final chunk batch: ${insertError.message}`);
+    }
+  }
+  
+  // Free extracted text from memory
+  extractedText = '';
+  
+  console.log('[Worker] Inserted', chunkIndex, 'chunks successfully');
   
   // Mark document as completed
   await serviceSupabase.from('documents').update({
@@ -288,7 +294,7 @@ async function processFolderDocument(
     error_message: null,
   }).eq('id', doc.id);
   
-  return { method: extractionMethod, chunks: chunks.length, duration_ms: extractionDuration };
+  return { method: extractionMethod, chunks: chunkIndex, duration_ms: extractionDuration };
 }
 
 // Process a chat document
@@ -372,47 +378,57 @@ async function processChatDocument(
     processing_stage: 'chunking',
   }).eq('id', doc.id);
   
-  // Free memory before chunking
+  // Store text length before streaming
   const textLength = extractedText.length;
+  console.log('[Worker] Starting streaming chunk insertion for chat doc,', textLength, 'chars');
   
-  // Split into chunks
-  const chunks = splitIntoChunks(extractedText);
-  console.log('[Worker] Created', chunks.length, 'chunks from', textLength, 'chars for chat doc');
-  
-  // Free large text from memory
-  extractedText = '';
-  
-  // Delete old chunks
+  // Delete old chunks before inserting new ones
   await serviceSupabase
     .from('chat_document_chunks')
     .delete()
     .eq('chat_document_id', doc.id);
   
-  // Insert chunks in batches of 10 to avoid memory issues
-  const BATCH_SIZE = 10;
-  for (let i = 0; i < chunks.length; i += BATCH_SIZE) {
-    const batch = chunks.slice(i, i + BATCH_SIZE);
-    const chunkRecords = batch.map((content, batchIndex) => ({
+  // Stream chunks and insert in small batches to minimize memory usage
+  const BATCH_SIZE = 5;
+  let chunkIndex = 0;
+  let batch: { chat_document_id: string; chat_id: string; user_id: string; content: string; chunk_index: number }[] = [];
+  
+  for (const content of generateChunks(extractedText)) {
+    batch.push({
       chat_document_id: doc.id,
       chat_id: doc.chat_id,
       user_id: doc.user_id,
       content,
-      chunk_index: i + batchIndex,
-    }));
+      chunk_index: chunkIndex++,
+    });
     
-    const { error: insertError } = await serviceSupabase
-      .from('chat_document_chunks')
-      .insert(chunkRecords);
-    
-    if (insertError) {
-      throw new Error(`Failed to insert chunk batch ${i}: ${insertError.message}`);
+    if (batch.length >= BATCH_SIZE) {
+      const { error: insertError } = await serviceSupabase
+        .from('chat_document_chunks')
+        .insert(batch);
+      
+      if (insertError) {
+        throw new Error(`Failed to insert chunk batch at index ${chunkIndex - BATCH_SIZE}: ${insertError.message}`);
+      }
+      batch = []; // Clear batch from memory
     }
-    
-    // Clear batch from memory
-    batch.length = 0;
   }
   
-  console.log('[Worker] All chat chunks inserted successfully');
+  // Insert remaining chunks
+  if (batch.length > 0) {
+    const { error: insertError } = await serviceSupabase
+      .from('chat_document_chunks')
+      .insert(batch);
+    
+    if (insertError) {
+      throw new Error(`Failed to insert final chunk batch: ${insertError.message}`);
+    }
+  }
+  
+  // Free extracted text from memory
+  extractedText = '';
+  
+  console.log('[Worker] Inserted', chunkIndex, 'chat chunks successfully');
   
   // Mark document as completed
   await serviceSupabase.from('chat_documents').update({
@@ -421,7 +437,7 @@ async function processChatDocument(
     error_message: null,
   }).eq('id', doc.id);
   
-  return { method: extractionMethod, chunks: chunks.length, duration_ms: extractionDuration };
+  return { method: extractionMethod, chunks: chunkIndex, duration_ms: extractionDuration };
 }
 
 // Log processing events
