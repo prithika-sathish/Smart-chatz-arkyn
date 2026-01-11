@@ -149,8 +149,12 @@ function* generateChunks(text: string, chunkSize = 2000, overlap = 200): Generat
   while (start < text.length) {
     const end = Math.min(start + chunkSize, text.length);
     yield text.slice(start, end);
+    
+    // If we reached the end of the text, stop immediately
+    if (end === text.length) break;
+    
+    // Move start forward for proper overlap
     start = end - overlap;
-    if (start >= text.length) break;
   }
 }
 
