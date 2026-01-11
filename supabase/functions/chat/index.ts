@@ -262,6 +262,9 @@ async function streamPerplexity(
   model: string,
   apiKey: string
 ): Promise<Response> {
+  console.log('Calling Perplexity API with model:', model);
+  console.log('API key present:', !!apiKey, 'length:', apiKey?.length);
+  
   const response = await fetch('https://api.perplexity.ai/chat/completions', {
     method: 'POST',
     headers: {
@@ -275,11 +278,27 @@ async function streamPerplexity(
     }),
   });
   
+  console.log('Perplexity response status:', response.status);
+  
+  if (response.status === 401) {
+    const errorText = await response.text();
+    console.error('Perplexity 401 error (invalid API key):', errorText);
+    throw new Error('INVALID_API_KEY');
+  }
   if (response.status === 429) {
+    const errorText = await response.text();
+    console.error('Perplexity 429 error:', errorText);
     throw new Error('RATE_LIMITED');
   }
   if (response.status === 402 || response.status === 403) {
+    const errorText = await response.text();
+    console.error('Perplexity payment/quota error:', errorText);
     throw new Error('QUOTA_EXCEEDED');
+  }
+  if (!response.ok) {
+    const errorText = await response.text();
+    console.error('Perplexity error:', response.status, errorText);
+    throw new Error(`PERPLEXITY_ERROR: ${response.status}`);
   }
   
   return response;
@@ -451,9 +470,17 @@ DO NOT format text. Just write naturally.`;
       
       // Handle specific error types
       if (e instanceof Error) {
+        if (e.message === 'INVALID_API_KEY') {
+          return new Response(JSON.stringify({ 
+            error: `Invalid API key for ${provider}. Please check your ${provider.toUpperCase()}_API_KEY configuration.` 
+          }), {
+            status: 401,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
+        }
         if (e.message === 'QUOTA_EXCEEDED') {
           return new Response(JSON.stringify({ 
-            error: 'OpenAI API quota exceeded. Please add billing credits at platform.openai.com/account/billing' 
+            error: `${provider} API quota exceeded. Please add billing credits or try a different provider.` 
           }), {
             status: 402,
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -464,6 +491,14 @@ DO NOT format text. Just write naturally.`;
             error: 'Rate limit exceeded. Please wait a moment and try again, or switch to a different model.' 
           }), {
             status: 429,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
+        }
+        if (e.message.startsWith('PERPLEXITY_ERROR')) {
+          return new Response(JSON.stringify({ 
+            error: `Perplexity API error. ${e.message}` 
+          }), {
+            status: 500,
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
           });
         }
