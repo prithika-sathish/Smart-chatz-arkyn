@@ -143,10 +143,10 @@ serve(async (req) => {
 
     console.log('Processing chat document:', doc.name, 'Type:', doc.file_type, 'Chat:', doc.chat_id);
 
-    // Update status to processing
+    // Update status to processing and clear any previous error
     await supabase
       .from('chat_documents')
-      .update({ status: 'processing' })
+      .update({ status: 'processing', error_message: null })
       .eq('id', documentId);
 
     // Download file from chat-documents storage bucket
@@ -155,12 +155,13 @@ serve(async (req) => {
       .download(doc.file_path);
 
     if (downloadError || !fileData) {
+      const errorMsg = 'Failed to download file from storage';
       console.error('File download error:', downloadError);
       await supabase
         .from('chat_documents')
-        .update({ status: 'failed' })
+        .update({ status: 'failed', error_message: errorMsg })
         .eq('id', documentId);
-      return new Response(JSON.stringify({ error: 'Failed to download file' }), {
+      return new Response(JSON.stringify({ error: errorMsg }), {
         status: 500,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
@@ -193,12 +194,31 @@ serve(async (req) => {
         }
       }
     } catch (extractError) {
+      const errorMsg = extractError instanceof Error ? extractError.message : 'Unknown extraction error';
       console.error('Text extraction error:', extractError);
-      textContent = `Document: ${doc.name}\n\nNote: Full text extraction failed. Error: ${extractError instanceof Error ? extractError.message : 'Unknown error'}`;
+      
+      await supabase
+        .from('chat_documents')
+        .update({ status: 'failed', error_message: `Text extraction failed: ${errorMsg}` })
+        .eq('id', documentId);
+      
+      return new Response(JSON.stringify({ error: errorMsg }), {
+        status: 500,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
     }
 
     if (!textContent || textContent.trim().length === 0) {
-      textContent = `Document: ${doc.name} (Empty or unreadable content)`;
+      const errorMsg = 'Document appears to be empty or unreadable';
+      await supabase
+        .from('chat_documents')
+        .update({ status: 'failed', error_message: errorMsg })
+        .eq('id', documentId);
+      
+      return new Response(JSON.stringify({ error: errorMsg }), {
+        status: 500,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
     }
 
     // Split into chunks (2000 chars with 200 overlap)

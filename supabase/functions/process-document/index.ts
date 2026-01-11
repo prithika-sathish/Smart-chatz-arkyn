@@ -106,8 +106,8 @@ serve(async (req) => {
 
     console.log('Processing document:', doc.name, 'Type:', doc.file_type, 'Size:', doc.file_size);
 
-    // Update status to processing
-    await supabase.from('documents').update({ status: 'processing' }).eq('id', documentId);
+    // Update status to processing and clear any previous error
+    await supabase.from('documents').update({ status: 'processing', error_message: null }).eq('id', documentId);
 
     // Download file
     const { data: fileData, error: fileError } = await supabase.storage
@@ -116,7 +116,10 @@ serve(async (req) => {
 
     if (fileError) {
       console.error('Failed to download file:', fileError);
-      await supabase.from('documents').update({ status: 'failed' }).eq('id', documentId);
+      await supabase.from('documents').update({ 
+        status: 'failed', 
+        error_message: 'Failed to download file from storage' 
+      }).eq('id', documentId);
       return new Response(JSON.stringify({ error: 'Failed to download file' }), {
         status: 500,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -147,13 +150,31 @@ serve(async (req) => {
         }
       }
     } catch (extractError) {
+      const errorMsg = extractError instanceof Error ? extractError.message : 'Unknown extraction error';
       console.error('Text extraction error:', extractError);
-      // Don't fail completely - store what we can
-      text = `Document: ${doc.name}\n\nNote: Full text extraction failed. Error: ${extractError instanceof Error ? extractError.message : 'Unknown error'}`;
+      
+      // If extraction completely fails, save the error and mark as failed
+      await supabase.from('documents').update({ 
+        status: 'failed', 
+        error_message: `Text extraction failed: ${errorMsg}` 
+      }).eq('id', documentId);
+      
+      return new Response(JSON.stringify({ error: errorMsg }), {
+        status: 500,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
     }
 
     if (!text || text.trim().length === 0) {
-      text = `Document: ${doc.name} (Empty or unreadable content)`;
+      await supabase.from('documents').update({ 
+        status: 'failed', 
+        error_message: 'Document appears to be empty or unreadable' 
+      }).eq('id', documentId);
+      
+      return new Response(JSON.stringify({ error: 'Empty document' }), {
+        status: 500,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
     }
 
     // Split into chunks (2000 chars with 200 overlap)

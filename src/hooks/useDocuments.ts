@@ -11,6 +11,7 @@ export interface Document {
   file_type: string;
   file_size: number | null;
   status: 'pending' | 'processing' | 'completed' | 'failed';
+  error_message?: string | null;
   created_at: string;
   updated_at: string;
 }

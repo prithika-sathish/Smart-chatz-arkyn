@@ -8,7 +8,9 @@ import {
   Loader2,
   CheckCircle2,
   XCircle,
-  Clock
+  Clock,
+  RefreshCw,
+  AlertCircle
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -39,6 +41,7 @@ interface ChatDocument {
   id: string;
   name: string;
   status: string;
+  error_message?: string | null;
 }
 
 interface ChatDocumentsListProps {
@@ -54,6 +57,7 @@ export const ChatDocumentsList = ({
 }: ChatDocumentsListProps) => {
   const [isOpen, setIsOpen] = useState(false);
   const [promotingId, setPromotingId] = useState<string | null>(null);
+  const [reprocessingId, setReprocessingId] = useState<string | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [documentToDelete, setDocumentToDelete] = useState<ChatDocument | null>(null);
 
@@ -85,6 +89,23 @@ export const ChatDocumentsList = ({
       toast.error('Failed to promote document');
     } finally {
       setPromotingId(null);
+    }
+  };
+
+  const handleReprocess = async (doc: ChatDocument) => {
+    setReprocessingId(doc.id);
+    try {
+      const { error } = await supabase.functions.invoke('process-chat-document', {
+        body: { documentId: doc.id },
+      });
+
+      if (error) throw error;
+      toast.success('Document reprocessing started');
+    } catch (e) {
+      console.error('Reprocess error:', e);
+      toast.error('Failed to reprocess document');
+    } finally {
+      setReprocessingId(null);
     }
   };
 
@@ -170,63 +191,104 @@ export const ChatDocumentsList = ({
             className="space-y-1.5 bg-muted/30 rounded-lg p-2"
           >
             <AnimatePresence mode="popLayout">
-              {documents.map((doc) => (
-                <motion.div
-                  key={doc.id}
-                  layout
-                  initial={{ opacity: 0, y: -10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, x: -20 }}
-                  className="flex items-center gap-2 p-2 rounded-md bg-background/60 hover:bg-background transition-colors"
-                >
-                  <FileText className="w-4 h-4 text-muted-foreground shrink-0" />
-                  <span className="flex-1 text-sm truncate">{doc.name}</span>
-                  
-                  {getStatusIcon(doc.status)}
+              {documents.map((doc) => {
+                const isReprocessing = reprocessingId === doc.id;
+                
+                return (
+                  <motion.div
+                    key={doc.id}
+                    layout
+                    initial={{ opacity: 0, y: -10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, x: -20 }}
+                    className="flex items-center gap-2 p-2 rounded-md bg-background/60 hover:bg-background transition-colors"
+                  >
+                    <FileText className="w-4 h-4 text-muted-foreground shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <span className="text-sm truncate block">{doc.name}</span>
+                      {doc.status === 'failed' && doc.error_message && (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span className="text-[10px] text-destructive truncate block max-w-[150px] cursor-help">
+                              {doc.error_message}
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent side="bottom" className="max-w-[300px]">
+                            <p className="text-xs">{doc.error_message}</p>
+                          </TooltipContent>
+                        </Tooltip>
+                      )}
+                    </div>
+                    
+                    {isReprocessing ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                    ) : (
+                      getStatusIcon(doc.status)
+                    )}
 
-                  {doc.status === 'completed' && (
+                    {/* Reprocess button for failed docs */}
+                    {doc.status === 'failed' && !isReprocessing && (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 shrink-0 text-primary"
+                            onClick={() => handleReprocess(doc)}
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">
+                          <p>Retry Processing</p>
+                        </TooltipContent>
+                      </Tooltip>
+                    )}
+
+                    {doc.status === 'completed' && (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 shrink-0"
+                            onClick={() => handlePromote(doc)}
+                            disabled={promotingId === doc.id}
+                          >
+                            {promotingId === doc.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <ArrowUpToLine className="w-3.5 h-3.5" />
+                            )}
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">
+                          <p>Promote to Folder</p>
+                        </TooltipContent>
+                      </Tooltip>
+                    )}
+
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7 shrink-0"
-                          onClick={() => handlePromote(doc)}
-                          disabled={promotingId === doc.id}
+                          className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                          onClick={() => {
+                            setDocumentToDelete(doc);
+                            setDeleteDialogOpen(true);
+                          }}
                         >
-                          {promotingId === doc.id ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <ArrowUpToLine className="w-3.5 h-3.5" />
-                          )}
+                          <Trash2 className="w-3.5 h-3.5" />
                         </Button>
                       </TooltipTrigger>
                       <TooltipContent side="top">
-                        <p>Promote to Folder</p>
+                        <p>Delete</p>
                       </TooltipContent>
                     </Tooltip>
-                  )}
-
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
-                        onClick={() => {
-                          setDocumentToDelete(doc);
-                          setDeleteDialogOpen(true);
-                        }}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top">
-                      <p>Delete</p>
-                    </TooltipContent>
-                  </Tooltip>
-                </motion.div>
-              ))}
+                  </motion.div>
+                );
+              })}
             </AnimatePresence>
           </motion.div>
         </CollapsibleContent>

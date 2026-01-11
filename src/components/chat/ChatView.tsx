@@ -22,6 +22,7 @@ interface ChatDocument {
   id: string;
   name: string;
   status: string;
+  error_message?: string | null;
 }
 
 export const ChatView = () => {
@@ -49,7 +50,7 @@ export const ChatView = () => {
     if (!chatId || !user) return;
     const { data } = await supabase
       .from('chat_documents')
-      .select('id, name, status')
+      .select('id, name, status, error_message')
       .eq('chat_id', chatId)
       .eq('user_id', user.id)
       .order('created_at', { ascending: false });
