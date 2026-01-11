@@ -190,6 +190,7 @@ export const useChat = (chatId: string, folderId: string) => {
 
     const modelList = Array.isArray(models) ? models : [models];
     console.log('[useChat] sendMessage called with models:', modelList);
+    console.log('[useChat] Number of models:', modelList.length);
     
     if (modelList.length === 0) {
       toast.error('Please select at least one model');
@@ -227,8 +228,8 @@ export const useChat = (chatId: string, folderId: string) => {
     ));
     userMessage.id = userMsgId; // Update for streaming context
 
-    // Create placeholders for all assistant messages
-    const assistantPlaceholders = modelList.map(model => ({
+    // Create placeholders for ALL assistant messages at once
+    const assistantPlaceholders: Message[] = modelList.map(model => ({
       id: crypto.randomUUID(),
       role: 'assistant' as const,
       content: '',
@@ -237,14 +238,18 @@ export const useChat = (chatId: string, folderId: string) => {
       parent_message_id: userMsgId,
     }));
 
-    console.log('[useChat] Created assistant placeholders:', assistantPlaceholders.map(p => ({ id: p.id, model: p.model, parent: p.parent_message_id })));
+    console.log('[useChat] Created', assistantPlaceholders.length, 'assistant placeholders for models:', modelList);
+    console.log('[useChat] Placeholders:', assistantPlaceholders.map(p => ({ id: p.id, model: p.model, parent: p.parent_message_id })));
+    
+    // Add all placeholders at once
     setMessages(prev => [...prev, ...assistantPlaceholders]);
 
     // Get previous messages for context (excluding our new user msg and placeholders)
     const previousMessages = messages;
 
-    // Stream all responses in parallel
-    await Promise.all(
+    // Stream all responses in parallel - use Promise.allSettled to handle failures
+    console.log('[useChat] Starting parallel streams for', modelList.length, 'models');
+    const results = await Promise.allSettled(
       assistantPlaceholders.map((placeholder, index) =>
         streamResponse(
           userMessage,
@@ -255,6 +260,12 @@ export const useChat = (chatId: string, folderId: string) => {
         )
       )
     );
+    
+    console.log('[useChat] Stream results:', results.map((r, i) => ({
+      model: modelList[i],
+      status: r.status,
+      value: r.status === 'fulfilled' ? (r.value ? 'success' : 'null') : 'rejected'
+    })));
 
     setIsLoading(false);
     setIsStreaming(false);
