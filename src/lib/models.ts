@@ -1,7 +1,7 @@
 export interface AIModel {
   id: string;
   name: string;
-  provider: 'openai' | 'google' | 'xai';
+  provider: 'openai' | 'google' | 'xai' | 'perplexity';
   description: string;
   icon: string;
 }
@@ -52,6 +52,21 @@ export const AI_MODELS: AIModel[] = [
     description: 'Fast thinking mode',
     icon: '💡',
   },
+  // Perplexity Models
+  {
+    id: 'sonar',
+    name: 'Perplexity Sonar',
+    provider: 'perplexity',
+    description: 'Fast web search AI',
+    icon: '🔍',
+  },
+  {
+    id: 'sonar-pro',
+    name: 'Perplexity Sonar Pro',
+    provider: 'perplexity',
+    description: 'Multi-step reasoning with citations',
+    icon: '🎯',
+  },
 ];
 
 export const getModelById = (id: string): AIModel | undefined => {
@@ -66,6 +81,8 @@ export const getProviderColor = (provider: string): string => {
       return 'text-blue-500';
     case 'xai':
       return 'text-purple-500';
+    case 'perplexity':
+      return 'text-cyan-500';
     default:
       return 'text-muted-foreground';
   }
@@ -79,6 +96,8 @@ export const getProviderName = (provider: string): string => {
       return 'Google';
     case 'xai':
       return 'xAI';
+    case 'perplexity':
+      return 'Perplexity';
     default:
       return provider;
   }

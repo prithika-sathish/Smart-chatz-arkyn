@@ -1,25 +1,21 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowLeft, Download, FileText, Sparkles } from 'lucide-react';
+import { ArrowLeft, FileText, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ChatMessage } from './ChatMessage';
 import { ChatInput } from './ChatInput';
 import { ChatDocumentsList } from './ChatDocumentsList';
+import { SplitResponse } from './SplitResponse';
+import { ExportPanel } from './ExportPanel';
 import { DropZone } from '@/components/DropZone';
-import { useChat } from '@/hooks/useChat';
+import { useChat, Message } from '@/hooks/useChat';
 import { Skeleton } from '@/components/ui/skeleton';
 import { UserMenu } from '@/components/UserMenu';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 import { DEFAULT_MODEL } from '@/lib/models';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { TooltipProvider } from '@/components/ui/tooltip';
 
 interface ChatDocument {
@@ -32,7 +28,7 @@ export const ChatView = () => {
   const { folderId, chatId } = useParams<{ folderId: string; chatId: string }>();
   const navigate = useNavigate();
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const [model, setModel] = useState(DEFAULT_MODEL);
+  const [selectedModels, setSelectedModels] = useState<string[]>([DEFAULT_MODEL]);
   const [chatDocs, setChatDocs] = useState<ChatDocument[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const { user } = useAuth();
@@ -41,6 +37,7 @@ export const ChatView = () => {
     messages,
     isLoading,
     isStreaming,
+    streamingModels,
     loadMessages,
     sendMessage,
     regenerate,
@@ -75,7 +72,6 @@ export const ChatView = () => {
     
     const filePath = `${user.id}/${chatId}/${Date.now()}-${file.name}`;
     
-    // Upload to storage
     const { error: uploadError } = await supabase.storage
       .from('chat-documents')
       .upload(filePath, file);
@@ -86,7 +82,6 @@ export const ChatView = () => {
       return;
     }
 
-    // Create document record
     const { data: doc, error: dbError } = await supabase
       .from('chat_documents')
       .insert({
@@ -107,15 +102,12 @@ export const ChatView = () => {
       return;
     }
 
-    // Update local state immediately (optimistic)
     setChatDocs(prev => [{ id: doc.id, name: doc.name, status: 'processing' }, ...prev]);
 
-    // Process document
     try {
       await supabase.functions.invoke('process-chat-document', {
         body: { documentId: doc.id },
       });
-      // Update status
       setChatDocs(prev => prev.map(d => d.id === doc.id ? { ...d, status: 'completed' } : d));
       toast.success(`${file.name} processed`);
     } catch (e) {
@@ -132,8 +124,7 @@ export const ChatView = () => {
     setIsUploading(false);
   };
 
-  const handleSend = async (content: string, selectedModel: string, files?: File[]) => {
-    // Upload any attached files first
+  const handleSend = async (content: string, models: string[], files?: File[]) => {
     if (files && files.length > 0) {
       setIsUploading(true);
       for (const file of files) {
@@ -142,9 +133,8 @@ export const ChatView = () => {
       setIsUploading(false);
     }
     
-    // Send message
     if (content) {
-      sendMessage(content, selectedModel);
+      sendMessage(content, models);
     }
   };
 
@@ -152,33 +142,30 @@ export const ChatView = () => {
     regenerate(messageId, newModel);
   };
 
-  const exportAsMarkdown = () => {
-    const markdown = messages
-      .map((m) => `## ${m.role === 'user' ? 'You' : 'Assistant'}\n\n${m.content}`)
-      .join('\n\n---\n\n');
+  // Group messages for split view rendering
+  const groupedMessages = (): { userMessage?: Message; responses: Message[] }[] => {
+    const groups: { userMessage?: Message; responses: Message[] }[] = [];
+    let currentGroup: { userMessage?: Message; responses: Message[] } = { responses: [] };
 
-    const blob = new Blob([markdown], { type: 'text/markdown' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'chat-export.md';
-    a.click();
-    URL.revokeObjectURL(url);
+    messages.forEach((msg) => {
+      if (msg.role === 'user') {
+        if (currentGroup.userMessage || currentGroup.responses.length > 0) {
+          groups.push(currentGroup);
+        }
+        currentGroup = { userMessage: msg, responses: [] };
+      } else if (msg.role === 'assistant') {
+        currentGroup.responses.push(msg);
+      }
+    });
+
+    if (currentGroup.userMessage || currentGroup.responses.length > 0) {
+      groups.push(currentGroup);
+    }
+
+    return groups;
   };
 
-  const exportAsPDF = async () => {
-    const content = messages
-      .map((m) => `${m.role === 'user' ? 'You' : 'Assistant'}:\n${m.content}`)
-      .join('\n\n---\n\n');
-
-    const blob = new Blob([content], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'chat-export.txt';
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const messageGroups = groupedMessages();
 
   return (
     <DropZone onFilesDropped={handleFilesDropped} className="flex flex-col h-full">
@@ -209,33 +196,13 @@ export const ChatView = () => {
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="sm" className="h-9 px-3 rounded-xl">
-                    <Download className="h-4 w-4 mr-2" />
-                    Export
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="glass-strong">
-                  <DropdownMenuItem onClick={exportAsMarkdown}>
-                    <FileText className="h-4 w-4 mr-2" />
-                    Export as Markdown
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={exportAsPDF}>
-                    <FileText className="h-4 w-4 mr-2" />
-                    Export as Text
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-              <UserMenu />
-            </div>
+            <UserMenu />
           </div>
         </header>
 
         {/* Messages */}
         <div className="flex-1 overflow-y-auto scrollbar-thin">
-          <div className="max-w-3xl mx-auto py-6 px-4">
+          <div className="max-w-4xl mx-auto py-6 px-4">
             {/* Chat Documents List */}
             {chatDocs.length > 0 && (
               <div className="mb-6">
@@ -248,6 +215,7 @@ export const ChatView = () => {
                 </TooltipProvider>
               </div>
             )}
+
             {messages.length === 0 && !isLoading && (
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
@@ -260,30 +228,57 @@ export const ChatView = () => {
                 </div>
                 <h2 className="text-xl font-semibold mb-2">Start a conversation</h2>
                 <p className="text-muted-foreground max-w-sm">
-                  Type a message below or drop files to add context.
+                  Select models below and type a message. Enable multiple models for side-by-side comparison.
                 </p>
               </motion.div>
             )}
 
-            <div className="space-y-4">
-              {messages.map((message, index) => (
-                <ChatMessage
-                  key={message.id}
-                  id={message.id}
-                  role={message.role}
-                  content={message.content}
-                  model={message.model}
-                  createdAt={message.created_at}
-                  isStreaming={
-                    isStreaming &&
-                    index === messages.length - 1 &&
-                    message.role === 'assistant'
-                  }
-                  onRegenerate={
-                    message.role === 'assistant' ? handleRegenerate : undefined
-                  }
-                  currentModel={model}
-                />
+            {/* Render message groups */}
+            <div className="space-y-6">
+              {messageGroups.map((group, groupIndex) => (
+                <div key={groupIndex} className="space-y-4">
+                  {/* User Message */}
+                  {group.userMessage && (
+                    <ChatMessage
+                      id={group.userMessage.id}
+                      role={group.userMessage.role}
+                      content={group.userMessage.content}
+                      model={group.userMessage.model}
+                      createdAt={group.userMessage.created_at}
+                      currentModel={selectedModels[0] || DEFAULT_MODEL}
+                    />
+                  )}
+
+                  {/* Assistant Responses */}
+                  {group.responses.length > 1 ? (
+                    // Split view for multiple responses
+                    <SplitResponse
+                      responses={group.responses.map(r => ({
+                        id: r.id,
+                        model: r.model || '',
+                        content: r.content,
+                        isStreaming: isStreaming && streamingModels.includes(r.model || ''),
+                      }))}
+                      onRegenerate={handleRegenerate}
+                      createdAt={group.responses[0]?.created_at || new Date().toISOString()}
+                    />
+                  ) : (
+                    // Single response - use standard message component
+                    group.responses.map((message) => (
+                      <ChatMessage
+                        key={message.id}
+                        id={message.id}
+                        role={message.role}
+                        content={message.content}
+                        model={message.model}
+                        createdAt={message.created_at}
+                        isStreaming={isStreaming && streamingModels.includes(message.model || '')}
+                        onRegenerate={handleRegenerate}
+                        currentModel={selectedModels[0] || DEFAULT_MODEL}
+                      />
+                    ))
+                  )}
+                </div>
               ))}
             </div>
 
@@ -303,6 +298,13 @@ export const ChatView = () => {
               </motion.div>
             )}
 
+            {/* Export Panel - at the end of messages */}
+            {messages.length > 0 && !isStreaming && (
+              <div className="flex justify-center mt-8 mb-4">
+                <ExportPanel messages={messages} />
+              </div>
+            )}
+
             <div ref={messagesEndRef} />
           </div>
         </div>
@@ -313,8 +315,8 @@ export const ChatView = () => {
           onStop={stopStreaming}
           isLoading={isLoading}
           isStreaming={isStreaming}
-          model={model}
-          onModelChange={setModel}
+          selectedModels={selectedModels}
+          onModelsChange={setSelectedModels}
           isUploading={isUploading}
         />
       </div>

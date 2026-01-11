@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, memo } from 'react';
 import { motion } from 'framer-motion';
 import { User, Bot, RefreshCw, Copy, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -16,9 +16,11 @@ interface ChatMessageProps {
   isStreaming?: boolean;
   onRegenerate?: (messageId: string, model: string) => void;
   currentModel: string;
+  isRegenerating?: boolean;
 }
 
-export const ChatMessage = ({
+// Memoize to prevent unnecessary re-renders during streaming
+export const ChatMessage = memo(({
   id,
   role,
   content,
@@ -27,6 +29,7 @@ export const ChatMessage = ({
   isStreaming,
   onRegenerate,
   currentModel,
+  isRegenerating,
 }: ChatMessageProps) => {
   const [copied, setCopied] = useState(false);
   const [regenerateModel, setRegenerateModel] = useState(model || currentModel);
@@ -47,11 +50,15 @@ export const ChatMessage = ({
     }
   };
 
+  // Skip animation during regeneration to prevent stacking
+  const shouldAnimate = !isRegenerating;
+
   return (
     <motion.div
-      initial={{ opacity: 0, y: 10 }}
+      initial={shouldAnimate ? { opacity: 0, y: 10 } : false}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.2 }}
+      layout={false}
       className={cn(
         'group flex gap-4',
         role === 'user' ? 'justify-end' : 'justify-start'
@@ -100,7 +107,7 @@ export const ChatMessage = ({
         </div>
 
         {/* Actions */}
-        {role === 'assistant' && !isStreaming && (
+        {role === 'assistant' && !isStreaming && content && (
           <div className="flex items-center gap-1 mt-2 opacity-0 group-hover:opacity-100 transition-opacity">
             <Button
               variant="ghost"
@@ -167,4 +174,12 @@ export const ChatMessage = ({
       )}
     </motion.div>
   );
-};
+}, (prevProps, nextProps) => {
+  // Custom comparison to prevent unnecessary re-renders
+  return (
+    prevProps.id === nextProps.id &&
+    prevProps.content === nextProps.content &&
+    prevProps.isStreaming === nextProps.isStreaming &&
+    prevProps.isRegenerating === nextProps.isRegenerating
+  );
+});

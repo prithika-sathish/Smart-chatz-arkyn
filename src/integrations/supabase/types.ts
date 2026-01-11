@@ -64,6 +64,7 @@ export type Database = {
           chat_id: string
           content_hash: string | null
           created_at: string
+          error_message: string | null
           file_path: string
           file_size: number | null
           file_type: string
@@ -77,6 +78,7 @@ export type Database = {
           chat_id: string
           content_hash?: string | null
           created_at?: string
+          error_message?: string | null
           file_path: string
           file_size?: number | null
           file_type: string
@@ -90,6 +92,7 @@ export type Database = {
           chat_id?: string
           content_hash?: string | null
           created_at?: string
+          error_message?: string | null
           file_path?: string
           file_size?: number | null
           file_type?: string
@@ -199,6 +202,7 @@ export type Database = {
         Row: {
           content_hash: string | null
           created_at: string
+          error_message: string | null
           file_path: string
           file_size: number | null
           file_type: string
@@ -212,6 +216,7 @@ export type Database = {
         Insert: {
           content_hash?: string | null
           created_at?: string
+          error_message?: string | null
           file_path: string
           file_size?: number | null
           file_type: string
@@ -225,6 +230,7 @@ export type Database = {
         Update: {
           content_hash?: string | null
           created_at?: string
+          error_message?: string | null
           file_path?: string
           file_size?: number | null
           file_type?: string
@@ -280,6 +286,7 @@ export type Database = {
           id: string
           metadata: Json | null
           model: string | null
+          parent_message_id: string | null
           role: string
           tokens_used: number | null
           user_id: string
@@ -291,6 +298,7 @@ export type Database = {
           id?: string
           metadata?: Json | null
           model?: string | null
+          parent_message_id?: string | null
           role: string
           tokens_used?: number | null
           user_id: string
@@ -302,6 +310,7 @@ export type Database = {
           id?: string
           metadata?: Json | null
           model?: string | null
+          parent_message_id?: string | null
           role?: string
           tokens_used?: number | null
           user_id?: string
@@ -312,6 +321,13 @@ export type Database = {
             columns: ["chat_id"]
             isOneToOne: false
             referencedRelation: "chats"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "messages_parent_message_id_fkey"
+            columns: ["parent_message_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
             referencedColumns: ["id"]
           },
         ]
