@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { getModelById } from '@/lib/models';
 import { ModelSelector } from '@/components/ModelSelector';
+import { MessageExport } from './MessageExport';
 import { format } from 'date-fns';
 
 interface ChatMessageProps {
@@ -65,7 +66,7 @@ export const ChatMessage = memo(({
       )}
     >
       {role !== 'user' && (
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl glass-glossy-sm">
           <Bot className="h-5 w-5 text-primary" />
         </div>
       )}
@@ -82,7 +83,7 @@ export const ChatMessage = memo(({
             {role === 'user' ? 'You' : 'Assistant'}
           </span>
           {modelInfo && role === 'assistant' && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5">
+            <span className="inline-flex items-center gap-1 rounded-full glass-glossy-sm px-2 py-0.5">
               {modelInfo.icon} {modelInfo.name}
             </span>
           )}
@@ -94,8 +95,8 @@ export const ChatMessage = memo(({
           className={cn(
             'rounded-2xl px-4 py-3',
             role === 'user'
-              ? 'bg-primary text-primary-foreground rounded-br-md'
-              : 'bg-muted text-foreground rounded-bl-md'
+              ? 'message-user'
+              : 'glass-glossy-sm text-foreground rounded-bl-md'
           )}
         >
           <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
@@ -158,17 +159,24 @@ export const ChatMessage = memo(({
                     className="h-7 px-2 text-xs rounded-lg"
                   >
                     <RefreshCw className="h-3 w-3 mr-1" />
-                    Regenerate
+                    Retry
                   </Button>
                 )}
               </div>
             )}
+
+            <MessageExport
+              role={role}
+              content={content}
+              model={model}
+              createdAt={createdAt}
+            />
           </div>
         )}
       </div>
 
       {role === 'user' && (
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl message-user">
           <User className="h-5 w-5" />
         </div>
       )}

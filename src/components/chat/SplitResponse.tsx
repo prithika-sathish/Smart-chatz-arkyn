@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { getModelById } from '@/lib/models';
 import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
+import { MessageExport } from './MessageExport';
 
 interface ResponsePane {
   id: string;
@@ -57,14 +58,14 @@ export const SplitResponse = ({
               animate={{ opacity: 1, x: 0 }}
               transition={{ duration: 0.2, delay: index * 0.05 }}
               className={cn(
-                'flex flex-col rounded-2xl overflow-hidden',
-                'border border-border/50 bg-card/50 backdrop-blur-sm'
+                'group flex flex-col rounded-2xl overflow-hidden',
+                'glass-glossy'
               )}
             >
               {/* Model Header */}
-              <div className="flex items-center justify-between px-3 py-2 bg-muted/50 border-b border-border/50">
+              <div className="flex items-center justify-between px-3 py-2 border-b border-border/30">
                 <div className="flex items-center gap-2">
-                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10">
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg glass-glossy-sm">
                     <Bot className="h-3.5 w-3.5 text-primary" />
                   </div>
                   {modelInfo && (
@@ -90,7 +91,7 @@ export const SplitResponse = ({
 
               {/* Actions */}
               {!response.isStreaming && (
-                <div className="flex items-center gap-1 px-3 py-2 border-t border-border/30">
+                <div className="flex items-center gap-1 px-3 py-2 border-t border-border/20 opacity-0 group-hover:opacity-100 transition-opacity">
                   <Button
                     variant="ghost"
                     size="sm"
@@ -116,6 +117,14 @@ export const SplitResponse = ({
                       Retry
                     </Button>
                   )}
+
+                  <MessageExport
+                    role="assistant"
+                    content={response.content}
+                    model={response.model}
+                    createdAt={createdAt}
+                    className="h-6 px-2 text-[10px]"
+                  />
                 </div>
               )}
             </motion.div>
