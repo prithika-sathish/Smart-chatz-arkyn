@@ -3,15 +3,15 @@ import { motion } from 'framer-motion';
 import { Send, Square, Sparkles, Paperclip, X, FileText, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { ModelSelector } from '@/components/ModelSelector';
+import { MultiModelSelector } from './MultiModelSelector';
 
 interface ChatInputProps {
-  onSend: (content: string, model: string, files?: File[]) => void;
+  onSend: (content: string, models: string[], files?: File[]) => void;
   onStop?: () => void;
   isLoading: boolean;
   isStreaming: boolean;
-  model: string;
-  onModelChange: (model: string) => void;
+  selectedModels: string[];
+  onModelsChange: (models: string[]) => void;
   isUploading?: boolean;
 }
 
@@ -20,8 +20,8 @@ export const ChatInput = ({
   onStop,
   isLoading,
   isStreaming,
-  model,
-  onModelChange,
+  selectedModels,
+  onModelsChange,
   isUploading = false,
 }: ChatInputProps) => {
   const [content, setContent] = useState('');
@@ -37,8 +37,8 @@ export const ChatInput = ({
   }, [content]);
 
   const handleSubmit = () => {
-    if ((!content.trim() && attachedFiles.length === 0) || isLoading) return;
-    onSend(content.trim(), model, attachedFiles.length > 0 ? attachedFiles : undefined);
+    if ((!content.trim() && attachedFiles.length === 0) || isLoading || selectedModels.length === 0) return;
+    onSend(content.trim(), selectedModels, attachedFiles.length > 0 ? attachedFiles : undefined);
     setContent('');
     setAttachedFiles([]);
     if (textareaRef.current) {
@@ -73,18 +73,19 @@ export const ChatInput = ({
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.2 }}
-        className="mx-auto max-w-3xl"
+        className="mx-auto max-w-4xl"
       >
         {/* Floating Input Card */}
         <div className="glass rounded-2xl p-3 shadow-lg">
           {/* Model Selector */}
           <div className="flex items-center gap-2 mb-3 pb-3 border-b border-border/50">
-            <Sparkles className="h-4 w-4 text-muted-foreground" />
-            <span className="text-xs text-muted-foreground">Model:</span>
-            <ModelSelector
-              value={model}
-              onChange={onModelChange}
-              className="h-8 w-52 text-xs border-0 bg-transparent"
+            <Sparkles className="h-4 w-4 text-muted-foreground shrink-0" />
+            <span className="text-xs text-muted-foreground shrink-0">Models:</span>
+            <MultiModelSelector
+              selectedModels={selectedModels}
+              onChange={onModelsChange}
+              maxModels={2}
+              className="flex-1"
             />
           </div>
 
@@ -143,7 +144,12 @@ export const ChatInput = ({
               value={content}
               onChange={(e) => setContent(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Type a message..."
+              placeholder={selectedModels.length === 0 
+                ? "Select at least one model..." 
+                : selectedModels.length > 1 
+                  ? `Compare responses from ${selectedModels.length} models...`
+                  : "Type a message..."
+              }
               className="min-h-[52px] max-h-[200px] resize-none border-0 bg-transparent focus-visible:ring-0 focus-visible:ring-offset-0 text-base placeholder:text-muted-foreground/60"
               rows={1}
               disabled={isLoading}
@@ -162,7 +168,7 @@ export const ChatInput = ({
               ) : (
                 <Button
                   onClick={handleSubmit}
-                  disabled={(!content.trim() && attachedFiles.length === 0) || isLoading || isUploading}
+                  disabled={(!content.trim() && attachedFiles.length === 0) || isLoading || isUploading || selectedModels.length === 0}
                   size="icon"
                   className="h-10 w-10 rounded-xl transition-all duration-150 hover:scale-105"
                 >
@@ -179,7 +185,11 @@ export const ChatInput = ({
 
         {/* Helper Text */}
         <p className="text-xs text-center text-muted-foreground mt-3">
-          Press <kbd className="px-1.5 py-0.5 rounded bg-muted text-[10px] font-mono">Enter</kbd> to send, <kbd className="px-1.5 py-0.5 rounded bg-muted text-[10px] font-mono">Shift+Enter</kbd> for new line
+          {selectedModels.length > 1 ? (
+            <span className="text-primary">Side-by-side mode enabled</span>
+          ) : (
+            <>Press <kbd className="px-1.5 py-0.5 rounded bg-muted text-[10px] font-mono">Enter</kbd> to send</>
+          )}
         </p>
       </motion.div>
     </div>

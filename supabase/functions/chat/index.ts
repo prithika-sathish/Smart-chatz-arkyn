@@ -19,10 +19,11 @@ interface DocumentContextResult {
 const MAX_CONTEXT_CHARS = 12000;
 const MAX_CHUNKS = 18;
 
-function getProviderFromModel(model: string): 'openai' | 'google' | 'xai' {
+function getProviderFromModel(model: string): 'openai' | 'google' | 'xai' | 'perplexity' {
   if (model.startsWith('gpt')) return 'openai';
   if (model.startsWith('gemini')) return 'google';
   if (model.startsWith('grok')) return 'xai';
+  if (model.startsWith('sonar')) return 'perplexity';
   return 'openai'; // default
 }
 
@@ -256,6 +257,34 @@ async function streamGrok(
   return response;
 }
 
+async function streamPerplexity(
+  messages: Message[],
+  model: string,
+  apiKey: string
+): Promise<Response> {
+  const response = await fetch('https://api.perplexity.ai/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model,
+      messages,
+      stream: true,
+    }),
+  });
+  
+  if (response.status === 429) {
+    throw new Error('RATE_LIMITED');
+  }
+  if (response.status === 402 || response.status === 403) {
+    throw new Error('QUOTA_EXCEEDED');
+  }
+  
+  return response;
+}
+
 // Transform Gemini streaming response to OpenAI format
 function createGeminiTransformStream(): TransformStream {
   let buffer = '';
@@ -346,6 +375,9 @@ serve(async (req) => {
       case 'xai':
         apiKey = Deno.env.get('GROK_API_KEY');
         break;
+      case 'perplexity':
+        apiKey = Deno.env.get('PERPLEXITY_API_KEY');
+        break;
     }
 
     if (!apiKey) {
@@ -371,14 +403,19 @@ serve(async (req) => {
     // Build system prompt with document context
     let systemPrompt = `You are a helpful AI assistant. Be concise, accurate, and friendly.
 
-IMPORTANT FORMATTING RULES:
-- Never use markdown formatting in your responses
-- Do not use asterisks (*) for emphasis or bold text
-- Do not use hashtags (#) for headers
-- Do not use backticks for code blocks
-- Write in plain, natural conversational text
-- Use line breaks and paragraphs for structure instead of markdown symbols
-- Speak naturally like a human would in conversation`;
+CRITICAL FORMATTING RULES - YOU MUST FOLLOW THESE EXACTLY:
+1. NEVER use asterisks (*) for any purpose - no bold, no italics, no bullet points with asterisks
+2. NEVER use hash symbols (#) for headers or any other purpose
+3. NEVER use backticks (\`) for code - just write code normally
+4. NEVER use markdown formatting of any kind
+5. Write in plain, natural conversational text only
+6. Use numbers (1. 2. 3.) for ordered lists if absolutely necessary
+7. Use simple dashes (-) or the word "bullet" for unordered lists if needed
+8. Use line breaks and spacing for structure
+9. Speak naturally like a human in casual conversation
+10. If you need to emphasize something, rephrase it or use CAPS sparingly
+
+DO NOT format text. Just write naturally.`;
 
     if (documentContext) {
       systemPrompt += `\n\nYou have access to the following document context. Use this information to answer questions when relevant:\n\n${documentContext}`;
@@ -402,6 +439,9 @@ IMPORTANT FORMATTING RULES:
           break;
         case 'xai':
           response = await streamGrok(contextMessages, model, apiKey);
+          break;
+        case 'perplexity':
+          response = await streamPerplexity(contextMessages, model, apiKey);
           break;
         default:
           response = await streamOpenAI(contextMessages, model, apiKey);

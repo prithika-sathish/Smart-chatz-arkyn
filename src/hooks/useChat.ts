@@ -9,6 +9,7 @@ export interface Message {
   content: string;
   model?: string;
   created_at: string;
+  parent_message_id?: string | null;
 }
 
 const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat`;
@@ -18,7 +19,9 @@ export const useChat = (chatId: string, folderId: string) => {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
-  const abortControllerRef = useRef<AbortController | null>(null);
+  const [streamingModels, setStreamingModels] = useState<string[]>([]);
+  const abortControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const regeneratingIdRef = useRef<string | null>(null);
 
   const loadMessages = useCallback(async () => {
     if (!chatId) return;
@@ -41,10 +44,16 @@ export const useChat = (chatId: string, folderId: string) => {
       content: m.content,
       model: m.model || undefined,
       created_at: m.created_at,
+      parent_message_id: m.parent_message_id,
     })) || []);
   }, [chatId]);
 
-  const saveMessage = async (role: 'user' | 'assistant', content: string, model?: string) => {
+  const saveMessage = async (
+    role: 'user' | 'assistant', 
+    content: string, 
+    model?: string,
+    parentMessageId?: string
+  ) => {
     const { data, error } = await supabase
       .from('messages')
       .insert({
@@ -53,6 +62,7 @@ export const useChat = (chatId: string, folderId: string) => {
         role,
         content,
         model,
+        parent_message_id: parentMessageId || null,
       })
       .select()
       .single();
@@ -65,45 +75,26 @@ export const useChat = (chatId: string, folderId: string) => {
     return data;
   };
 
-  const sendMessage = async (content: string, model: string = 'google/gemini-3-flash-preview') => {
-    if (!content.trim() || !session) return;
-
-    setIsLoading(true);
-    setIsStreaming(true);
-
-    // Add user message immediately
-    const userMessage: Message = {
-      id: crypto.randomUUID(),
-      role: 'user',
-      content,
-      created_at: new Date().toISOString(),
-    };
-    setMessages(prev => [...prev, userMessage]);
-
-    // Save user message to DB
-    await saveMessage('user', content);
-
-    // Create placeholder for assistant message
-    const assistantId = crypto.randomUUID();
-    setMessages(prev => [...prev, {
-      id: assistantId,
-      role: 'assistant',
-      content: '',
-      model,
-      created_at: new Date().toISOString(),
-    }]);
+  const streamResponse = async (
+    userMessage: Message,
+    model: string,
+    assistantId: string,
+    previousMessages: Message[],
+    parentMessageId?: string
+  ) => {
+    const controller = new AbortController();
+    abortControllersRef.current.set(assistantId, controller);
+    setStreamingModels(prev => [...prev, model]);
 
     try {
-      abortControllerRef.current = new AbortController();
-
       const response = await fetch(CHAT_URL, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.access_token}`,
+          Authorization: `Bearer ${session!.access_token}`,
         },
         body: JSON.stringify({
-          messages: [...messages, userMessage].map(m => ({
+          messages: [...previousMessages, userMessage].map(m => ({
             role: m.role,
             content: m.content,
           })),
@@ -111,7 +102,7 @@ export const useChat = (chatId: string, folderId: string) => {
           folderId,
           chatId,
         }),
-        signal: abortControllerRef.current.signal,
+        signal: controller.signal,
       });
 
       if (!response.ok) {
@@ -119,28 +110,21 @@ export const useChat = (chatId: string, folderId: string) => {
         const errorMessage = errorData.error || 'Failed to get response';
         
         if (response.status === 429) {
-          toast.error('Rate limit exceeded. Please wait a moment or try a different model.', {
-            duration: 5000,
-          });
+          toast.error('Rate limit exceeded. Please wait or try a different model.', { duration: 5000 });
         } else if (response.status === 402) {
           toast.error(errorMessage.includes('OpenAI') 
-            ? 'OpenAI billing issue. Add credits at platform.openai.com or use Gemini/Grok instead.'
-            : 'Payment required. Please add credits to continue.', {
-            duration: 8000,
-          });
+            ? 'OpenAI billing issue. Add credits or use Gemini/Grok instead.'
+            : 'Payment required. Please add credits.', { duration: 8000 });
         } else {
           toast.error(errorMessage);
         }
+        
         setMessages(prev => prev.filter(m => m.id !== assistantId));
-        setIsLoading(false);
-        setIsStreaming(false);
-        return;
+        return null;
       }
 
       const reader = response.body?.getReader();
-      if (!reader) {
-        throw new Error('No response body');
-      }
+      if (!reader) throw new Error('No response body');
 
       const decoder = new TextDecoder();
       let assistantContent = '';
@@ -180,32 +164,101 @@ export const useChat = (chatId: string, folderId: string) => {
         }
       }
 
-      // Save assistant message to DB
-      await saveMessage('assistant', assistantContent, model);
+      // Save to DB
+      await saveMessage('assistant', assistantContent, model, parentMessageId);
+      return assistantContent;
 
     } catch (error: any) {
       if (error.name === 'AbortError') {
-        console.log('Request aborted');
+        console.log('Request aborted for model:', model);
       } else {
-        console.error('Error sending message:', error);
-        toast.error('Failed to send message');
+        console.error('Error streaming:', error);
+        toast.error(`Failed to get response from ${model}`);
         setMessages(prev => prev.filter(m => m.id !== assistantId));
       }
+      return null;
     } finally {
-      setIsLoading(false);
-      setIsStreaming(false);
-      abortControllerRef.current = null;
+      abortControllersRef.current.delete(assistantId);
+      setStreamingModels(prev => prev.filter(m => m !== model));
     }
   };
 
+  // Send message to multiple models simultaneously
+  const sendMessage = async (content: string, models: string | string[] = 'gpt-4o') => {
+    if (!content.trim() || !session) return;
+
+    const modelList = Array.isArray(models) ? models : [models];
+    if (modelList.length === 0) {
+      toast.error('Please select at least one model');
+      return;
+    }
+
+    setIsLoading(true);
+    setIsStreaming(true);
+
+    // Add user message
+    const userMessage: Message = {
+      id: crypto.randomUUID(),
+      role: 'user',
+      content,
+      created_at: new Date().toISOString(),
+    };
+    setMessages(prev => [...prev, userMessage]);
+
+    // Save user message to DB
+    const savedUserMsg = await saveMessage('user', content);
+    const userMsgId = savedUserMsg?.id || userMessage.id;
+
+    // Create placeholders for all assistant messages
+    const assistantPlaceholders = modelList.map(model => ({
+      id: crypto.randomUUID(),
+      role: 'assistant' as const,
+      content: '',
+      model,
+      created_at: new Date().toISOString(),
+      parent_message_id: userMsgId,
+    }));
+
+    setMessages(prev => [...prev, ...assistantPlaceholders]);
+
+    // Get previous messages for context (excluding our new placeholders)
+    const previousMessages = messages;
+
+    // Stream all responses in parallel
+    await Promise.all(
+      assistantPlaceholders.map((placeholder, index) =>
+        streamResponse(
+          userMessage,
+          modelList[index],
+          placeholder.id,
+          previousMessages,
+          userMsgId
+        )
+      )
+    );
+
+    setIsLoading(false);
+    setIsStreaming(false);
+  };
+
   const regenerate = async (messageId: string, model: string) => {
+    regeneratingIdRef.current = messageId;
+    
     const messageIndex = messages.findIndex(m => m.id === messageId);
     if (messageIndex === -1) return;
 
-    // Find the last user message before this assistant message
+    // Find the user message this was a response to
+    const targetMessage = messages[messageIndex];
     let userMessageIndex = messageIndex - 1;
-    while (userMessageIndex >= 0 && messages[userMessageIndex].role !== 'user') {
-      userMessageIndex--;
+    
+    // If it has a parent_message_id, find that message
+    if (targetMessage.parent_message_id) {
+      userMessageIndex = messages.findIndex(m => m.id === targetMessage.parent_message_id);
+    } else {
+      // Otherwise find the last user message before this one
+      while (userMessageIndex >= 0 && messages[userMessageIndex].role !== 'user') {
+        userMessageIndex--;
+      }
     }
 
     if (userMessageIndex < 0) return;
@@ -213,29 +266,47 @@ export const useChat = (chatId: string, folderId: string) => {
     const userMessage = messages[userMessageIndex];
     const previousMessages = messages.slice(0, userMessageIndex);
 
-    // Remove the old assistant message
+    // Remove the old assistant message from UI and DB
     setMessages(prev => prev.filter(m => m.id !== messageId));
-
-    // Delete the old message from DB
     await supabase.from('messages').delete().eq('id', messageId);
 
-    // Set messages to previous state
-    setMessages([...previousMessages, userMessage]);
+    setIsLoading(true);
+    setIsStreaming(true);
 
-    // Send the user message again with new model
-    await sendMessage(userMessage.content, model);
+    // Create new placeholder
+    const assistantId = crypto.randomUUID();
+    setMessages(prev => [...prev, {
+      id: assistantId,
+      role: 'assistant',
+      content: '',
+      model,
+      created_at: new Date().toISOString(),
+      parent_message_id: userMessage.id,
+    }]);
+
+    await streamResponse(
+      userMessage,
+      model,
+      assistantId,
+      previousMessages,
+      userMessage.id
+    );
+
+    setIsLoading(false);
+    setIsStreaming(false);
+    regeneratingIdRef.current = null;
   };
 
   const stopStreaming = () => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
+    abortControllersRef.current.forEach(controller => controller.abort());
+    abortControllersRef.current.clear();
   };
 
   return {
     messages,
     isLoading,
     isStreaming,
+    streamingModels,
     loadMessages,
     sendMessage,
     regenerate,
