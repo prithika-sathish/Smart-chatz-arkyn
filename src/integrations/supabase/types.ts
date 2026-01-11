@@ -272,6 +272,7 @@ export type Database = {
           content: string
           created_at: string
           id: string
+          metadata: Json | null
           model: string | null
           role: string
           tokens_used: number | null
@@ -282,6 +283,7 @@ export type Database = {
           content: string
           created_at?: string
           id?: string
+          metadata?: Json | null
           model?: string | null
           role: string
           tokens_used?: number | null
@@ -292,6 +294,7 @@ export type Database = {
           content?: string
           created_at?: string
           id?: string
+          metadata?: Json | null
           model?: string | null
           role?: string
           tokens_used?: number | null

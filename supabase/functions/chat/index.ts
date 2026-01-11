@@ -11,6 +11,14 @@ interface Message {
   content: string;
 }
 
+interface DocumentContextResult {
+  context: string;
+  chunkIds: string[];
+}
+
+const MAX_CONTEXT_CHARS = 12000;
+const MAX_CHUNKS = 18;
+
 function getProviderFromModel(model: string): 'openai' | 'google' | 'xai' {
   if (model.startsWith('gpt')) return 'openai';
   if (model.startsWith('gemini')) return 'google';
@@ -18,51 +26,140 @@ function getProviderFromModel(model: string): 'openai' | 'google' | 'xai' {
   return 'openai'; // default
 }
 
+function extractKeywords(text: string): string[] {
+  // Extract meaningful keywords from user query for relevance matching
+  const stopWords = new Set(['the', 'is', 'at', 'which', 'on', 'a', 'an', 'and', 'or', 'but', 'in', 'with', 'to', 'for', 'of', 'it', 'this', 'that', 'what', 'how', 'why', 'when', 'where', 'who', 'can', 'will', 'do', 'does', 'did', 'have', 'has', 'had', 'be', 'been', 'being', 'are', 'was', 'were', 'would', 'could', 'should', 'may', 'might', 'must', 'shall', 'about', 'from', 'into', 'through', 'during', 'before', 'after', 'above', 'below', 'between', 'under', 'again', 'further', 'then', 'once', 'here', 'there', 'all', 'each', 'few', 'more', 'most', 'other', 'some', 'such', 'no', 'nor', 'not', 'only', 'own', 'same', 'so', 'than', 'too', 'very', 'just', 'also', 'now', 'me', 'my', 'your', 'his', 'her', 'its', 'our', 'their', 'i', 'you', 'he', 'she', 'we', 'they', 'tell', 'give', 'get', 'make', 'know', 'think', 'take', 'see', 'come', 'want', 'look', 'use', 'find', 'go', 'say']);
+  
+  return text
+    .toLowerCase()
+    .replace(/[^\w\s]/g, ' ')
+    .split(/\s+/)
+    .filter(word => word.length > 2 && !stopWords.has(word))
+    .slice(0, 8);
+}
+
 async function fetchDocumentContext(
   supabase: any,
   userId: string,
   folderId?: string,
-  chatId?: string
-): Promise<string> {
+  chatId?: string,
+  userQuery?: string
+): Promise<DocumentContextResult> {
   const contexts: string[] = [];
+  const chunkIds: string[] = [];
+  let totalChars = 0;
 
-  // Fetch folder-level document chunks
+  // Extract keywords from user's latest message for relevance
+  const keywords = userQuery ? extractKeywords(userQuery) : [];
+  console.log('Search keywords:', keywords);
+
+  // Fetch folder-level document chunks (max 12)
   if (folderId) {
-    const { data: folderChunks } = await supabase
-      .from('document_chunks')
-      .select('content, documents(name)')
-      .eq('folder_id', folderId)
-      .eq('user_id', userId)
-      .limit(20);
+    let folderChunks: any[] = [];
+    
+    if (keywords.length > 0) {
+      // Try text search for relevance
+      const searchQuery = keywords.join(' | ');
+      const { data, error } = await supabase
+        .from('document_chunks')
+        .select('id, content, documents(name)')
+        .eq('folder_id', folderId)
+        .eq('user_id', userId)
+        .textSearch('content', searchQuery, { type: 'websearch', config: 'english' })
+        .limit(12);
+      
+      if (!error && data?.length) {
+        folderChunks = data;
+        console.log(`Text search found ${folderChunks.length} relevant folder chunks`);
+      }
+    }
+    
+    // Fallback to regular query if text search found nothing
+    if (folderChunks.length === 0) {
+      const { data } = await supabase
+        .from('document_chunks')
+        .select('id, content, documents(name)')
+        .eq('folder_id', folderId)
+        .eq('user_id', userId)
+        .order('chunk_index', { ascending: true })
+        .limit(12);
+      
+      if (data?.length) {
+        folderChunks = data;
+        console.log(`Fallback query found ${folderChunks.length} folder chunks`);
+      }
+    }
 
-    if (folderChunks?.length) {
+    if (folderChunks.length > 0) {
       contexts.push('=== Folder Documents ===');
-      folderChunks.forEach((chunk: any) => {
+      for (const chunk of folderChunks) {
+        if (chunkIds.length >= MAX_CHUNKS || totalChars >= MAX_CONTEXT_CHARS) break;
         const docName = chunk.documents?.name || 'Unknown';
-        contexts.push(`[${docName}]: ${chunk.content}`);
-      });
+        const text = `[${docName}]: ${chunk.content}`;
+        contexts.push(text);
+        chunkIds.push(chunk.id);
+        totalChars += text.length;
+      }
     }
   }
 
-  // Fetch chat-level document chunks
-  if (chatId) {
-    const { data: chatChunks } = await supabase
-      .from('chat_document_chunks')
-      .select('content, chat_documents(name)')
-      .eq('chat_id', chatId)
-      .eq('user_id', userId)
-      .limit(20);
+  // Fetch chat-level document chunks (max 6)
+  if (chatId && chunkIds.length < MAX_CHUNKS && totalChars < MAX_CONTEXT_CHARS) {
+    let chatChunks: any[] = [];
+    
+    if (keywords.length > 0) {
+      const searchQuery = keywords.join(' | ');
+      const { data, error } = await supabase
+        .from('chat_document_chunks')
+        .select('id, content, chat_documents(name)')
+        .eq('chat_id', chatId)
+        .eq('user_id', userId)
+        .textSearch('content', searchQuery, { type: 'websearch', config: 'english' })
+        .limit(6);
+      
+      if (!error && data?.length) {
+        chatChunks = data;
+        console.log(`Text search found ${chatChunks.length} relevant chat chunks`);
+      }
+    }
+    
+    // Fallback
+    if (chatChunks.length === 0) {
+      const { data } = await supabase
+        .from('chat_document_chunks')
+        .select('id, content, chat_documents(name)')
+        .eq('chat_id', chatId)
+        .eq('user_id', userId)
+        .order('chunk_index', { ascending: true })
+        .limit(6);
+      
+      if (data?.length) {
+        chatChunks = data;
+        console.log(`Fallback query found ${chatChunks.length} chat chunks`);
+      }
+    }
 
-    if (chatChunks?.length) {
+    if (chatChunks.length > 0) {
       contexts.push('=== Chat Documents ===');
-      chatChunks.forEach((chunk: any) => {
+      for (const chunk of chatChunks) {
+        if (chunkIds.length >= MAX_CHUNKS || totalChars >= MAX_CONTEXT_CHARS) break;
         const docName = chunk.chat_documents?.name || 'Unknown';
-        contexts.push(`[${docName}]: ${chunk.content}`);
-      });
+        const text = `[${docName}]: ${chunk.content}`;
+        contexts.push(text);
+        chunkIds.push(chunk.id);
+        totalChars += text.length;
+      }
     }
   }
 
-  return contexts.join('\n');
+  const fullContext = contexts.join('\n');
+  const finalContext = fullContext.length > MAX_CONTEXT_CHARS 
+    ? fullContext.substring(0, MAX_CONTEXT_CHARS) + '\n[...truncated]' 
+    : fullContext;
+
+  console.log(`Document context: ${chunkIds.length} chunks, ${finalContext.length} chars`);
+  
+  return { context: finalContext, chunkIds };
 }
 
 async function streamOpenAI(
@@ -234,7 +331,7 @@ serve(async (req) => {
       });
     }
 
-    const { messages, model = 'gpt-4o', folderId, chatId } = await req.json();
+    const { messages, model = 'gpt-4o', folderId, chatId, reuseChunkIds } = await req.json();
     const provider = getProviderFromModel(model);
 
     // Get API key based on provider
@@ -259,12 +356,17 @@ serve(async (req) => {
       });
     }
 
-    // Fetch document context
-    const documentContext = await fetchDocumentContext(supabase, user.id, folderId, chatId);
-    console.log('Document context length:', documentContext?.length || 0);
-    if (documentContext) {
-      console.log('Document context preview:', documentContext.substring(0, 200));
-    }
+    // Get user's latest message for keyword extraction
+    const latestUserMessage = [...messages].reverse().find((m: Message) => m.role === 'user')?.content || '';
+
+    // Fetch document context with keyword-based relevance
+    const { context: documentContext, chunkIds } = await fetchDocumentContext(
+      supabase, 
+      user.id, 
+      folderId, 
+      chatId,
+      latestUserMessage
+    );
 
     // Build system prompt with document context
     let systemPrompt = `You are a helpful AI assistant. Be concise, accurate, and friendly.
@@ -356,17 +458,20 @@ IMPORTANT FORMATTING RULES:
       });
     }
 
+    // Add chunk IDs to response headers for client to store in metadata
+    const responseHeaders = { 
+      ...corsHeaders, 
+      'Content-Type': 'text/event-stream',
+      'X-Chunk-Ids': JSON.stringify(chunkIds),
+    };
+
     // Transform Gemini response to OpenAI format for consistent client handling
     if (provider === 'google' && response.body) {
       const transformedStream = response.body.pipeThrough(createGeminiTransformStream());
-      return new Response(transformedStream, {
-        headers: { ...corsHeaders, 'Content-Type': 'text/event-stream' },
-      });
+      return new Response(transformedStream, { headers: responseHeaders });
     }
 
-    return new Response(response.body, {
-      headers: { ...corsHeaders, 'Content-Type': 'text/event-stream' },
-    });
+    return new Response(response.body, { headers: responseHeaders });
   } catch (e) {
     console.error('Chat error:', e);
     return new Response(JSON.stringify({ error: e instanceof Error ? e.message : 'Unknown error' }), {

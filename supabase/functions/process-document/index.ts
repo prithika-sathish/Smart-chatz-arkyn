@@ -1,57 +1,78 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { encodeBase64 } from "jsr:@std/encoding/base64";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
-async function extractTextWithGemini(fileData: Blob, mimeType: string): Promise<string> {
-  const GEMINI_API_KEY = Deno.env.get('GEMINI_API_KEY');
-  if (!GEMINI_API_KEY) {
-    throw new Error('GEMINI_API_KEY not configured');
+const MAX_FILE_SIZE = 15 * 1024 * 1024; // 15MB
+
+async function extractTextWithOpenAI(fileData: Blob, fileName: string): Promise<string> {
+  const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY');
+  if (!OPENAI_API_KEY) {
+    throw new Error('OPENAI_API_KEY not configured');
   }
 
-  // Convert blob to base64
-  const arrayBuffer = await fileData.arrayBuffer();
-  const base64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuffer)));
+  // Validate file size
+  if (fileData.size > MAX_FILE_SIZE) {
+    throw new Error(`File too large (${Math.round(fileData.size / 1024 / 1024)}MB). Maximum: 15MB`);
+  }
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{
-          parts: [
-            { 
-              inline_data: { 
-                mime_type: mimeType, 
-                data: base64 
-              } 
-            },
-            { 
-              text: 'Extract ALL text content from this document. Return only the plain text, preserving structure and paragraphs where possible. Do not add any commentary or formatting - just the document text.' 
-            }
-          ]
-        }]
-      })
-    }
-  );
+  // Safe base64 encoding using Deno standard library
+  const arrayBuffer = await fileData.arrayBuffer();
+  const base64 = encodeBase64(new Uint8Array(arrayBuffer));
+  
+  const isPdf = fileName.toLowerCase().endsWith('.pdf');
+  const mimeType = isPdf 
+    ? 'application/pdf' 
+    : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+  console.log(`Extracting text from ${fileName} (${Math.round(fileData.size / 1024)}KB) using OpenAI`);
+
+  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${OPENAI_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: 'gpt-4o',
+      messages: [{
+        role: 'user',
+        content: [
+          { 
+            type: 'file', 
+            file: { 
+              filename: fileName,
+              file_data: `data:${mimeType};base64,${base64}` 
+            } 
+          },
+          { 
+            type: 'text', 
+            text: 'Extract ALL text content from this document. Return only the plain text, preserving structure and paragraphs. Do not add any commentary or formatting - just the document text.' 
+          }
+        ]
+      }],
+      max_tokens: 16000,
+    }),
+  });
 
   if (!response.ok) {
     const errorText = await response.text();
-    console.error('Gemini API error:', response.status, errorText);
-    throw new Error(`Gemini API error: ${response.status}`);
+    console.error('OpenAI API error:', response.status, errorText);
+    throw new Error(`OpenAI API error: ${response.status}`);
   }
 
   const result = await response.json();
-  const extractedText = result.candidates?.[0]?.content?.parts?.[0]?.text;
+  const extractedText = result.choices?.[0]?.message?.content;
   
   if (!extractedText) {
     throw new Error('No text extracted from document');
   }
   
+  console.log(`OpenAI extracted ${extractedText.length} characters`);
   return extractedText;
 }
 
@@ -83,7 +104,7 @@ serve(async (req) => {
       });
     }
 
-    console.log('Processing document:', doc.name, 'Type:', doc.file_type);
+    console.log('Processing document:', doc.name, 'Type:', doc.file_type, 'Size:', doc.file_size);
 
     // Update status to processing
     await supabase.from('documents').update({ status: 'processing' }).eq('id', documentId);
@@ -114,11 +135,9 @@ serve(async (req) => {
         text = await fileData.text();
         console.log('Extracted text file, length:', text.length);
       } else if (isPdf || isDocx) {
-        // Use Gemini to extract text from PDFs and DOCX
-        console.log('Using Gemini to extract text from:', doc.file_type);
-        const mimeType = isPdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-        text = await extractTextWithGemini(fileData, mimeType);
-        console.log('Gemini extracted text, length:', text.length);
+        // Use OpenAI to extract text from PDFs and DOCX
+        console.log('Using OpenAI to extract text from:', doc.file_type);
+        text = await extractTextWithOpenAI(fileData, doc.name);
       } else {
         // For other formats, try to read as text or store basic info
         try {
@@ -137,7 +156,7 @@ serve(async (req) => {
       text = `Document: ${doc.name} (Empty or unreadable content)`;
     }
 
-    // Split into chunks (larger chunks for better context)
+    // Split into chunks (2000 chars with 200 overlap)
     const chunkSize = 2000;
     const overlap = 200;
     const chunks: string[] = [];
@@ -149,7 +168,7 @@ serve(async (req) => {
       }
     }
 
-    console.log('Created', chunks.length, 'chunks');
+    console.log('Created', chunks.length, 'chunks from', text.length, 'characters');
 
     // Delete existing chunks for this document (in case of reprocessing)
     await supabase.from('document_chunks').delete().eq('document_id', documentId);
