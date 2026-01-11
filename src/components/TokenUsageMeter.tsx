@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Activity, ChevronDown, Zap } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { getModelById } from '@/lib/models';
+import { getModelById, getProviderColor } from '@/lib/models';
 import {
   Popover,
   PopoverContent,
@@ -132,7 +132,7 @@ export const TokenUsageMeter = ({
                       transition={{ delay: index * 0.05 }}
                       className="flex items-center gap-2 p-2 rounded-lg hover:bg-muted/50 transition-colors"
                     >
-                      <span className="text-sm">{modelInfo?.icon || '🤖'}</span>
+                      <span className={cn("w-2 h-2 rounded-full", modelInfo ? getProviderColor(modelInfo.provider).replace('text-', 'bg-') : 'bg-muted-foreground')} />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between mb-1">
                           <span className="text-xs font-medium truncate">

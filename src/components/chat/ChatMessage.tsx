@@ -84,7 +84,7 @@ export const ChatMessage = memo(({
           </span>
           {modelInfo && role === 'assistant' && (
             <span className="inline-flex items-center gap-1 rounded-full glass-glossy-sm px-2 py-0.5">
-              {modelInfo.icon} {modelInfo.name}
+              {modelInfo.name}
             </span>
           )}
           <span>{format(new Date(createdAt), 'h:mm a')}</span>
