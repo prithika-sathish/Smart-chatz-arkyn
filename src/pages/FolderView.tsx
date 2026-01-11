@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { Plus, MessageSquare, ArrowLeft, Search, MoreVertical, Pencil, Trash2, Upload, FileText, X, Sparkles, Loader2, RefreshCw, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useChats } from '@/hooks/useChats';
 import { useDocuments } from '@/hooks/useDocuments';
+import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -50,19 +51,30 @@ export default function FolderView() {
 
   useEffect(() => { loadChats(); loadDocuments(); }, [loadChats, loadDocuments]);
 
+  const { user } = useAuth();
+
   const handleReprocessDocument = async (docId: string) => {
+    if (!user) return;
     setReprocessingId(docId);
     try {
-      // Update status to processing
-      await supabase.from('documents').update({ status: 'processing' }).eq('id', docId);
+      // Reset document status
+      await supabase.from('documents').update({ 
+        status: 'pending',
+        error_message: null,
+        processing_stage: 'pending',
+      }).eq('id', docId);
       
-      // Call process-document function
-      const { error } = await supabase.functions.invoke('process-document', {
-        body: { documentId: docId }
+      // Create new processing job
+      const { error } = await supabase.from('document_jobs').insert({
+        document_id: docId,
+        scope: 'folder',
+        status: 'queued',
+        user_id: user.id,
+        next_run_at: new Date().toISOString(),
       });
       
       if (error) throw error;
-      toast.success('Document reprocessing started');
+      toast.success('Document queued for reprocessing');
     } catch (err) {
       console.error('Reprocess error:', err);
       toast.error('Failed to reprocess document');

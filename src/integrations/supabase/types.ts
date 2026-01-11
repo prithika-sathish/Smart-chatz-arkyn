@@ -201,6 +201,72 @@ export type Database = {
           },
         ]
       }
+      document_jobs: {
+        Row: {
+          attempts: number | null
+          chat_document_id: string | null
+          created_at: string | null
+          document_id: string | null
+          id: string
+          last_error: string | null
+          max_attempts: number | null
+          next_run_at: string | null
+          processing_completed_at: string | null
+          processing_started_at: string | null
+          scope: string
+          status: string
+          updated_at: string | null
+          user_id: string
+        }
+        Insert: {
+          attempts?: number | null
+          chat_document_id?: string | null
+          created_at?: string | null
+          document_id?: string | null
+          id?: string
+          last_error?: string | null
+          max_attempts?: number | null
+          next_run_at?: string | null
+          processing_completed_at?: string | null
+          processing_started_at?: string | null
+          scope: string
+          status?: string
+          updated_at?: string | null
+          user_id: string
+        }
+        Update: {
+          attempts?: number | null
+          chat_document_id?: string | null
+          created_at?: string | null
+          document_id?: string | null
+          id?: string
+          last_error?: string | null
+          max_attempts?: number | null
+          next_run_at?: string | null
+          processing_completed_at?: string | null
+          processing_started_at?: string | null
+          scope?: string
+          status?: string
+          updated_at?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "document_jobs_chat_document_id_fkey"
+            columns: ["chat_document_id"]
+            isOneToOne: false
+            referencedRelation: "chat_documents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "document_jobs_document_id_fkey"
+            columns: ["document_id"]
+            isOneToOne: false
+            referencedRelation: "documents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       documents: {
         Row: {
           content_hash: string | null
@@ -338,6 +404,57 @@ export type Database = {
           },
         ]
       }
+      processing_logs: {
+        Row: {
+          chunk_count: number | null
+          created_at: string | null
+          document_id: string | null
+          duration_ms: number | null
+          error_message: string | null
+          event_type: string
+          extraction_method: string | null
+          id: string
+          job_id: string | null
+          metadata: Json | null
+          model: string | null
+          provider: string | null
+          tokens_used: number | null
+          user_id: string
+        }
+        Insert: {
+          chunk_count?: number | null
+          created_at?: string | null
+          document_id?: string | null
+          duration_ms?: number | null
+          error_message?: string | null
+          event_type: string
+          extraction_method?: string | null
+          id?: string
+          job_id?: string | null
+          metadata?: Json | null
+          model?: string | null
+          provider?: string | null
+          tokens_used?: number | null
+          user_id: string
+        }
+        Update: {
+          chunk_count?: number | null
+          created_at?: string | null
+          document_id?: string | null
+          duration_ms?: number | null
+          error_message?: string | null
+          event_type?: string
+          extraction_method?: string | null
+          id?: string
+          job_id?: string | null
+          metadata?: Json | null
+          model?: string | null
+          provider?: string | null
+          tokens_used?: number | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           avatar_url: string | null
@@ -374,11 +491,115 @@ export type Database = {
         }
         Relationships: []
       }
+      user_roles: {
+        Row: {
+          created_at: string | null
+          id: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Insert: {
+          created_at?: string | null
+          id?: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          user_id?: string
+        }
+        Relationships: []
+      }
+      user_usage: {
+        Row: {
+          created_at: string | null
+          doc_processing_limit: number | null
+          doc_processing_today: number | null
+          doc_uploads_limit: number | null
+          doc_uploads_today: number | null
+          id: string
+          last_reset_date: string | null
+          max_upload_size_mb: number | null
+          messages_limit: number | null
+          messages_today: number | null
+          multi_model_limit: number | null
+          updated_at: string | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string | null
+          doc_processing_limit?: number | null
+          doc_processing_today?: number | null
+          doc_uploads_limit?: number | null
+          doc_uploads_today?: number | null
+          id?: string
+          last_reset_date?: string | null
+          max_upload_size_mb?: number | null
+          messages_limit?: number | null
+          messages_today?: number | null
+          multi_model_limit?: number | null
+          updated_at?: string | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string | null
+          doc_processing_limit?: number | null
+          doc_processing_today?: number | null
+          doc_uploads_limit?: number | null
+          doc_uploads_today?: number | null
+          id?: string
+          last_reset_date?: string | null
+          max_upload_size_mb?: number | null
+          messages_limit?: number | null
+          messages_today?: number | null
+          multi_model_limit?: number | null
+          updated_at?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
+      claim_next_document_job: {
+        Args: never
+        Returns: {
+          job_attempts: number
+          job_chat_document_id: string
+          job_document_id: string
+          job_id: string
+          job_scope: string
+          job_user_id: string
+        }[]
+      }
+      get_user_usage: {
+        Args: { p_user_id: string }
+        Returns: {
+          created_at: string | null
+          doc_processing_limit: number | null
+          doc_processing_today: number | null
+          doc_uploads_limit: number | null
+          doc_uploads_today: number | null
+          id: string
+          last_reset_date: string | null
+          max_upload_size_mb: number | null
+          messages_limit: number | null
+          messages_today: number | null
+          multi_model_limit: number | null
+          updated_at: string | null
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "user_usage"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       hybrid_search:
         | {
             Args: {
@@ -410,9 +631,58 @@ export type Database = {
               similarity: number
             }[]
           }
+      increment_doc_processing: {
+        Args: { p_user_id: string }
+        Returns: {
+          created_at: string | null
+          doc_processing_limit: number | null
+          doc_processing_today: number | null
+          doc_uploads_limit: number | null
+          doc_uploads_today: number | null
+          id: string
+          last_reset_date: string | null
+          max_upload_size_mb: number | null
+          messages_limit: number | null
+          messages_today: number | null
+          multi_model_limit: number | null
+          updated_at: string | null
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "user_usage"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      increment_messages: {
+        Args: { p_user_id: string }
+        Returns: {
+          created_at: string | null
+          doc_processing_limit: number | null
+          doc_processing_today: number | null
+          doc_uploads_limit: number | null
+          doc_uploads_today: number | null
+          id: string
+          last_reset_date: string | null
+          max_upload_size_mb: number | null
+          messages_limit: number | null
+          messages_today: number | null
+          multi_model_limit: number | null
+          updated_at: string | null
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "user_usage"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      is_admin: { Args: { p_user_id: string }; Returns: boolean }
     }
     Enums: {
-      [_ in never]: never
+      app_role: "admin" | "moderator" | "user"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -539,6 +809,8 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      app_role: ["admin", "moderator", "user"],
+    },
   },
 } as const
