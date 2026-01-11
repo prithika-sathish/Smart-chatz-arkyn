@@ -70,6 +70,7 @@ export type Database = {
           file_type: string
           id: string
           name: string
+          processing_stage: string | null
           status: string | null
           updated_at: string
           user_id: string
@@ -84,6 +85,7 @@ export type Database = {
           file_type: string
           id?: string
           name: string
+          processing_stage?: string | null
           status?: string | null
           updated_at?: string
           user_id: string
@@ -98,6 +100,7 @@ export type Database = {
           file_type?: string
           id?: string
           name?: string
+          processing_stage?: string | null
           status?: string | null
           updated_at?: string
           user_id?: string
@@ -209,6 +212,7 @@ export type Database = {
           folder_id: string
           id: string
           name: string
+          processing_stage: string | null
           status: string | null
           updated_at: string
           user_id: string
@@ -223,6 +227,7 @@ export type Database = {
           folder_id: string
           id?: string
           name: string
+          processing_stage?: string | null
           status?: string | null
           updated_at?: string
           user_id: string
@@ -237,6 +242,7 @@ export type Database = {
           folder_id?: string
           id?: string
           name?: string
+          processing_stage?: string | null
           status?: string | null
           updated_at?: string
           user_id?: string

@@ -11,6 +11,7 @@ export interface Document {
   file_type: string;
   file_size: number | null;
   status: 'pending' | 'processing' | 'completed' | 'failed';
+  processing_stage?: 'pending' | 'parsing' | 'chunking' | 'complete' | null;
   error_message?: string | null;
   created_at: string;
   updated_at: string;
@@ -21,6 +22,7 @@ export const useDocuments = (folderId: string) => {
   const [documents, setDocuments] = useState<Document[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number>(0);
 
   const loadDocuments = useCallback(async () => {
     if (!user || !folderId) return;
@@ -79,17 +81,46 @@ export const useDocuments = (folderId: string) => {
     if (!user || !folderId || !session) return null;
 
     setUploading(true);
+    setUploadProgress(0);
 
     try {
-      // Upload file to storage
+      // Upload file to storage with progress tracking
       const fileExt = file.name.split('.').pop();
       const filePath = `${user.id}/${folderId}/${crypto.randomUUID()}.${fileExt}`;
 
-      const { error: uploadError } = await supabase.storage
-        .from('documents')
-        .upload(filePath, file);
+      // Use XMLHttpRequest for upload progress
+      const uploadWithProgress = (): Promise<void> => {
+        return new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          
+          xhr.upload.onprogress = (e) => {
+            if (e.lengthComputable) {
+              const percent = Math.round((e.loaded / e.total) * 100);
+              setUploadProgress(percent);
+            }
+          };
+          
+          xhr.onload = () => {
+            if (xhr.status >= 200 && xhr.status < 300) {
+              resolve();
+            } else {
+              reject(new Error(`Upload failed: ${xhr.status}`));
+            }
+          };
+          
+          xhr.onerror = () => reject(new Error('Upload failed'));
+          
+          const url = `${import.meta.env.VITE_SUPABASE_URL}/storage/v1/object/documents/${filePath}`;
+          xhr.open('POST', url);
+          xhr.setRequestHeader('Authorization', `Bearer ${session.access_token}`);
+          xhr.setRequestHeader('x-upsert', 'true');
+          xhr.send(file);
+        });
+      };
 
-      if (uploadError) {
+      try {
+        await uploadWithProgress();
+      } catch (uploadError) {
         console.error('Error uploading file:', uploadError);
         toast.error('Failed to upload file');
         return null;
@@ -163,6 +194,7 @@ export const useDocuments = (folderId: string) => {
     documents,
     loading,
     uploading,
+    uploadProgress,
     loadDocuments,
     uploadDocument,
     deleteDocument,

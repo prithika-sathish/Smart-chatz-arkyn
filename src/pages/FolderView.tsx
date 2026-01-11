@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Plus, MessageSquare, ArrowLeft, Search, MoreVertical, Pencil, Trash2, Upload, FileText, X, Sparkles, Loader2, RefreshCw, AlertCircle } from 'lucide-react';
+import { Plus, MessageSquare, ArrowLeft, Search, MoreVertical, Pencil, Trash2, Upload, FileText, X, Sparkles, Loader2, RefreshCw, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useChats } from '@/hooks/useChats';
 import { useDocuments } from '@/hooks/useDocuments';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { DropZone } from '@/components/DropZone';
+import { Progress } from '@/components/ui/progress';
 import { UserMenu } from '@/components/UserMenu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { format } from 'date-fns';
@@ -32,7 +33,17 @@ export default function FolderView() {
   const { folderId } = useParams<{ folderId: string }>();
   const navigate = useNavigate();
   const { chats, loading, loadChats, createChat, updateChat, deleteChat, searchChats } = useChats(folderId!);
-  const { documents, loading: docsLoading, uploading, loadDocuments, uploadDocument, deleteDocument } = useDocuments(folderId!);
+  const { documents, loading: docsLoading, uploading, uploadProgress, loadDocuments, uploadDocument, deleteDocument } = useDocuments(folderId!);
+
+  // Processing stage helpers
+  const getStageInfo = (stage?: string | null) => {
+    switch (stage) {
+      case 'parsing': return { label: 'Extracting text...', progress: 35 };
+      case 'chunking': return { label: 'Processing content...', progress: 70 };
+      case 'complete': return { label: 'Ready', progress: 100 };
+      default: return { label: 'Queued', progress: 10 };
+    }
+  };
   const [searchQuery, setSearchQuery] = useState('');
   const [editingChat, setEditingChat] = useState<{ id: string; title: string } | null>(null);
   const [reprocessingId, setReprocessingId] = useState<string | null>(null);
@@ -249,7 +260,7 @@ export default function FolderView() {
                     ) : (
                       <Upload className="h-4 w-4 mr-2" />
                     )}
-                    {uploading ? 'Uploading...' : 'Upload'}
+                    {uploading ? `${uploadProgress}%` : 'Upload'}
                   </span>
                 </Button>
               </label>
@@ -289,28 +300,39 @@ export default function FolderView() {
                       variants={itemVariants}
                       className="group flex items-center gap-3 bg-card border border-border/50 rounded-xl p-3"
                     >
-                      <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-muted">
+                      <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-muted shrink-0">
                         {doc.status === 'processing' || reprocessingId === doc.id ? (
-                          <Loader2 className="h-4 w-4 text-muted-foreground animate-spin" />
+                          <Loader2 className="h-4 w-4 text-primary animate-spin" />
                         ) : doc.status === 'failed' ? (
                           <AlertCircle className="h-4 w-4 text-destructive" />
+                        ) : doc.status === 'completed' ? (
+                          <CheckCircle2 className="h-4 w-4 text-green-600" />
                         ) : (
                           <FileText className="h-4 w-4 text-muted-foreground" />
                         )}
                       </div>
                       <div className="flex-1 min-w-0">
                         <span className="text-sm truncate block">{doc.name}</span>
-                        {doc.status === 'processing' && (
-                          <span className="text-xs text-muted-foreground">Processing...</span>
-                        )}
-                        {doc.status === 'failed' && (
-                          <div className="flex items-center gap-1">
-                            <span className="text-xs text-destructive truncate max-w-[150px]" title={doc.error_message || 'Processing failed'}>
-                              {doc.error_message || 'Failed'}
+                        {(doc.status === 'processing' || reprocessingId === doc.id) && (
+                          <div className="space-y-1 mt-1">
+                            <span className="text-xs text-muted-foreground">
+                              {getStageInfo(doc.processing_stage).label}
                             </span>
+                            <Progress 
+                              value={getStageInfo(doc.processing_stage).progress} 
+                              className="h-1 w-full"
+                            />
                           </div>
                         )}
-                        {doc.status === 'completed' && (
+                        {doc.status === 'failed' && (
+                          <span 
+                            className="text-xs text-destructive truncate block max-w-[180px]" 
+                            title={doc.error_message || 'Processing failed'}
+                          >
+                            {doc.error_message || 'Failed'}
+                          </span>
+                        )}
+                        {doc.status === 'completed' && !reprocessingId && (
                           <span className="text-xs text-green-600">Ready</span>
                         )}
                         {doc.status === 'pending' && (

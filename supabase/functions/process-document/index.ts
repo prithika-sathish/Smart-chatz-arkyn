@@ -177,7 +177,11 @@ serve(async (req) => {
     console.log('Processing document:', doc.name, 'Type:', doc.file_type, 'Size:', doc.file_size, 'User:', user.id);
 
     // Update status to processing and clear any previous error
-    await supabase.from('documents').update({ status: 'processing', error_message: null }).eq('id', documentId);
+    await supabase.from('documents').update({ 
+      status: 'processing', 
+      error_message: null,
+      processing_stage: 'parsing'
+    }).eq('id', documentId);
 
     // Download file - use service role only for storage access after ownership is verified
     const serviceSupabase = createClient(
@@ -260,6 +264,9 @@ serve(async (req) => {
       });
     }
 
+    // Update stage to chunking
+    await supabase.from('documents').update({ processing_stage: 'chunking' }).eq('id', documentId);
+
     // Split into chunks (2000 chars with 200 overlap)
     const chunks = splitIntoChunks(text);
     console.log('Created', chunks.length, 'chunks from', text.length, 'characters');
@@ -291,7 +298,10 @@ serve(async (req) => {
     }
 
     // Update status to completed
-    await supabase.from('documents').update({ status: 'completed' }).eq('id', documentId);
+    await supabase.from('documents').update({ 
+      status: 'completed',
+      processing_stage: 'complete'
+    }).eq('id', documentId);
 
     console.log('Document processing complete:', doc.name, 'chunks:', chunks.length);
 
