@@ -16,6 +16,12 @@ interface DocumentContextResult {
   chunkIds: string[];
 }
 
+interface TokenUsage {
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+}
+
 const MAX_CONTEXT_CHARS = 12000;
 const MAX_CHUNKS = 18;
 
@@ -28,7 +34,6 @@ function getProviderFromModel(model: string): 'openai' | 'google' | 'xai' | 'per
 }
 
 function extractKeywords(text: string): string[] {
-  // Extract meaningful keywords from user query for relevance matching
   const stopWords = new Set(['the', 'is', 'at', 'which', 'on', 'a', 'an', 'and', 'or', 'but', 'in', 'with', 'to', 'for', 'of', 'it', 'this', 'that', 'what', 'how', 'why', 'when', 'where', 'who', 'can', 'will', 'do', 'does', 'did', 'have', 'has', 'had', 'be', 'been', 'being', 'are', 'was', 'were', 'would', 'could', 'should', 'may', 'might', 'must', 'shall', 'about', 'from', 'into', 'through', 'during', 'before', 'after', 'above', 'below', 'between', 'under', 'again', 'further', 'then', 'once', 'here', 'there', 'all', 'each', 'few', 'more', 'most', 'other', 'some', 'such', 'no', 'nor', 'not', 'only', 'own', 'same', 'so', 'than', 'too', 'very', 'just', 'also', 'now', 'me', 'my', 'your', 'his', 'her', 'its', 'our', 'their', 'i', 'you', 'he', 'she', 'we', 'they', 'tell', 'give', 'get', 'make', 'know', 'think', 'take', 'see', 'come', 'want', 'look', 'use', 'find', 'go', 'say']);
   
   return text
@@ -50,16 +55,13 @@ async function fetchDocumentContext(
   const chunkIds: string[] = [];
   let totalChars = 0;
 
-  // Extract keywords from user's latest message for relevance
   const keywords = userQuery ? extractKeywords(userQuery) : [];
   console.log('Search keywords:', keywords);
 
-  // Fetch folder-level document chunks (max 12)
   if (folderId) {
     let folderChunks: any[] = [];
     
     if (keywords.length > 0) {
-      // Try text search for relevance
       const searchQuery = keywords.join(' | ');
       const { data, error } = await supabase
         .from('document_chunks')
@@ -75,7 +77,6 @@ async function fetchDocumentContext(
       }
     }
     
-    // Fallback to regular query if text search found nothing
     if (folderChunks.length === 0) {
       const { data } = await supabase
         .from('document_chunks')
@@ -104,7 +105,6 @@ async function fetchDocumentContext(
     }
   }
 
-  // Fetch chat-level document chunks (max 6)
   if (chatId && chunkIds.length < MAX_CHUNKS && totalChars < MAX_CONTEXT_CHARS) {
     let chatChunks: any[] = [];
     
@@ -124,7 +124,6 @@ async function fetchDocumentContext(
       }
     }
     
-    // Fallback
     if (chatChunks.length === 0) {
       const { data } = await supabase
         .from('chat_document_chunks')
@@ -178,10 +177,10 @@ async function streamOpenAI(
       model,
       messages,
       stream: true,
+      stream_options: { include_usage: true }, // Request usage in stream
     }),
   });
   
-  // Check for quota/billing errors specifically
   if (response.status === 429) {
     const errorText = await response.text();
     console.error('OpenAI 429 error:', errorText);
@@ -209,7 +208,6 @@ async function streamGemini(
   model: string,
   apiKey: string
 ): Promise<Response> {
-  // Convert messages to Gemini format
   const contents = messages
     .filter(m => m.role !== 'system')
     .map(m => ({
@@ -252,6 +250,7 @@ async function streamGrok(
       model,
       messages,
       stream: true,
+      stream_options: { include_usage: true }, // Request usage in stream
     }),
   });
   return response;
@@ -304,18 +303,17 @@ async function streamPerplexity(
   return response;
 }
 
-// Transform Gemini streaming response to OpenAI format
+// Transform Gemini streaming response to OpenAI format and extract usage
 function createGeminiTransformStream(): TransformStream {
   let buffer = '';
+  let usage: TokenUsage | null = null;
   
   return new TransformStream({
     transform(chunk, controller) {
       const text = new TextDecoder().decode(chunk);
       buffer += text;
       
-      // Gemini returns JSON array chunks
       try {
-        // Try to parse complete JSON objects
         const lines = buffer.split('\n');
         buffer = '';
         
@@ -323,21 +321,29 @@ function createGeminiTransformStream(): TransformStream {
           const trimmed = line.trim();
           if (!trimmed || trimmed === '[' || trimmed === ']' || trimmed === ',') continue;
           
-          // Remove leading comma if present
           const jsonStr = trimmed.startsWith(',') ? trimmed.slice(1) : trimmed;
           
           try {
             const parsed = JSON.parse(jsonStr);
             const content = parsed?.candidates?.[0]?.content?.parts?.[0]?.text;
+            
+            // Capture usage metadata from Gemini response
+            if (parsed?.usageMetadata) {
+              usage = {
+                prompt_tokens: parsed.usageMetadata.promptTokenCount || 0,
+                completion_tokens: parsed.usageMetadata.candidatesTokenCount || 0,
+                total_tokens: parsed.usageMetadata.totalTokenCount || 0,
+              };
+              console.log('[Gemini] Captured token usage:', usage);
+            }
+            
             if (content) {
-              // Convert to OpenAI SSE format
               const sseData = {
                 choices: [{ delta: { content } }]
               };
               controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(sseData)}\n\n`));
             }
           } catch {
-            // Incomplete JSON, add back to buffer
             buffer += line + '\n';
           }
         }
@@ -346,7 +352,78 @@ function createGeminiTransformStream(): TransformStream {
       }
     },
     flush(controller) {
+      // Send usage data as a special event before DONE
+      if (usage) {
+        const usageEvent = `data: ${JSON.stringify({ type: 'usage', usage })}\n\n`;
+        controller.enqueue(new TextEncoder().encode(usageEvent));
+      }
       controller.enqueue(new TextEncoder().encode('data: [DONE]\n\n'));
+    }
+  });
+}
+
+// Transform OpenAI-style streams to extract and append usage data
+function createUsageExtractionStream(provider: string): TransformStream {
+  let buffer = '';
+  let usage: TokenUsage | null = null;
+  
+  return new TransformStream({
+    transform(chunk, controller) {
+      const text = new TextDecoder().decode(chunk);
+      buffer += text;
+      
+      // Process line by line
+      let newlineIndex: number;
+      while ((newlineIndex = buffer.indexOf('\n')) !== -1) {
+        const line = buffer.slice(0, newlineIndex);
+        buffer = buffer.slice(newlineIndex + 1);
+        
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith(':')) {
+          controller.enqueue(new TextEncoder().encode(line + '\n'));
+          continue;
+        }
+        
+        if (trimmed.startsWith('data: ')) {
+          const jsonStr = trimmed.slice(6).trim();
+          
+          if (jsonStr === '[DONE]') {
+            // Before sending DONE, send usage if we have it
+            if (usage) {
+              const usageEvent = `data: ${JSON.stringify({ type: 'usage', usage })}\n\n`;
+              controller.enqueue(new TextEncoder().encode(usageEvent));
+              console.log(`[${provider}] Sent token usage:`, usage);
+            }
+            controller.enqueue(new TextEncoder().encode(line + '\n'));
+            continue;
+          }
+          
+          try {
+            const parsed = JSON.parse(jsonStr);
+            
+            // Capture usage from final chunk (OpenAI/xAI/Perplexity format)
+            if (parsed.usage) {
+              usage = {
+                prompt_tokens: parsed.usage.prompt_tokens || 0,
+                completion_tokens: parsed.usage.completion_tokens || 0,
+                total_tokens: parsed.usage.total_tokens || 0,
+              };
+              console.log(`[${provider}] Captured token usage from stream:`, usage);
+            }
+          } catch {
+            // Not valid JSON, pass through
+          }
+        }
+        
+        // Pass through the original line
+        controller.enqueue(new TextEncoder().encode(line + '\n'));
+      }
+    },
+    flush(controller) {
+      // Flush any remaining buffer
+      if (buffer.trim()) {
+        controller.enqueue(new TextEncoder().encode(buffer));
+      }
     }
   });
 }
@@ -384,7 +461,6 @@ serve(async (req) => {
     const provider = getProviderFromModel(model);
     console.log('[chat] Provider detected:', provider);
 
-    // Get API key based on provider
     let apiKey: string | undefined;
     switch (provider) {
       case 'openai':
@@ -409,10 +485,8 @@ serve(async (req) => {
       });
     }
 
-    // Get user's latest message for keyword extraction
     const latestUserMessage = [...messages].reverse().find((m: Message) => m.role === 'user')?.content || '';
 
-    // Fetch document context with keyword-based relevance
     const { context: documentContext, chunkIds } = await fetchDocumentContext(
       supabase, 
       user.id, 
@@ -421,7 +495,6 @@ serve(async (req) => {
       latestUserMessage
     );
 
-    // Build system prompt with document context
     let systemPrompt = `You are a helpful AI assistant. Be concise, accurate, and friendly.
 
 CRITICAL FORMATTING RULES - YOU MUST FOLLOW THESE EXACTLY:
@@ -442,13 +515,11 @@ DO NOT format text. Just write naturally.`;
       systemPrompt += `\n\nYou have access to the following document context. Use this information to answer questions when relevant:\n\n${documentContext}`;
     }
 
-    // Build context from last 20 messages
     const contextMessages: Message[] = [
       { role: 'system', content: systemPrompt },
       ...messages.slice(-20),
     ];
 
-    // Route to appropriate provider with error handling
     let response: Response;
     try {
       switch (provider) {
@@ -470,7 +541,6 @@ DO NOT format text. Just write naturally.`;
     } catch (e) {
       console.error('Provider error:', e);
       
-      // Handle specific error types
       if (e instanceof Error) {
         if (e.message === 'INVALID_API_KEY') {
           return new Response(JSON.stringify({ 
@@ -535,16 +605,21 @@ DO NOT format text. Just write naturally.`;
       });
     }
 
-    // Add chunk IDs to response headers for client to store in metadata
     const responseHeaders = { 
       ...corsHeaders, 
       'Content-Type': 'text/event-stream',
       'X-Chunk-Ids': JSON.stringify(chunkIds),
     };
 
-    // Transform Gemini response to OpenAI format for consistent client handling
+    // Transform streams to include usage data
     if (provider === 'google' && response.body) {
       const transformedStream = response.body.pipeThrough(createGeminiTransformStream());
+      return new Response(transformedStream, { headers: responseHeaders });
+    }
+
+    // For OpenAI-compatible providers, pipe through usage extraction
+    if (response.body && (provider === 'openai' || provider === 'xai' || provider === 'perplexity')) {
+      const transformedStream = response.body.pipeThrough(createUsageExtractionStream(provider));
       return new Response(transformedStream, { headers: responseHeaders });
     }
 

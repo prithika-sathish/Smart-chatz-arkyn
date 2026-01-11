@@ -182,24 +182,23 @@ export const ChatView = () => {
 
   const messageGroups = groupedMessages();
 
-  // Calculate token usage by model
+  // Calculate actual token usage from messages
   const tokenUsage = useMemo(() => {
-    const byModel: Record<string, number> = {};
+    const byModelMap: Record<string, number> = {};
     let total = 0;
     
-    // Estimate tokens based on content length (rough approximation: 1 token ≈ 4 chars)
     messages.forEach(msg => {
-      const estimatedTokens = Math.ceil(msg.content.length / 4);
-      total += estimatedTokens;
-      
-      if (msg.model) {
-        byModel[msg.model] = (byModel[msg.model] || 0) + estimatedTokens;
+      if (msg.role === 'assistant' && msg.model) {
+        // Use actual tokens_used if available, otherwise estimate
+        const tokens = msg.tokens_used || Math.ceil(msg.content.length / 4);
+        byModelMap[msg.model] = (byModelMap[msg.model] || 0) + tokens;
+        total += tokens;
       }
     });
-
+    
     return {
       total,
-      byModel: Object.entries(byModel).map(([model, tokens]) => ({ model, tokens })),
+      byModel: Object.entries(byModelMap).map(([model, tokens]) => ({ model, tokens })),
     };
   }, [messages]);
 

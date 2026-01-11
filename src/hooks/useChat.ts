@@ -10,6 +10,7 @@ export interface Message {
   model?: string;
   created_at: string;
   parent_message_id?: string | null;
+  tokens_used?: number;
 }
 
 const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat`;
@@ -45,6 +46,7 @@ export const useChat = (chatId: string, folderId: string) => {
       model: m.model || undefined,
       created_at: m.created_at,
       parent_message_id: m.parent_message_id,
+      tokens_used: m.tokens_used || undefined,
     })) || []);
   }, [chatId]);
 
@@ -52,7 +54,8 @@ export const useChat = (chatId: string, folderId: string) => {
     role: 'user' | 'assistant', 
     content: string, 
     model?: string,
-    parentMessageId?: string
+    parentMessageId?: string,
+    tokensUsed?: number
   ) => {
     const { data, error } = await supabase
       .from('messages')
@@ -63,6 +66,7 @@ export const useChat = (chatId: string, folderId: string) => {
         content,
         model,
         parent_message_id: parentMessageId || null,
+        tokens_used: tokensUsed || null,
       })
       .select()
       .single();
@@ -73,6 +77,17 @@ export const useChat = (chatId: string, folderId: string) => {
     }
 
     return data;
+  };
+
+  const updateMessageTokens = async (messageId: string, tokensUsed: number) => {
+    const { error } = await supabase
+      .from('messages')
+      .update({ tokens_used: tokensUsed })
+      .eq('id', messageId);
+
+    if (error) {
+      console.error('Error updating message tokens:', error);
+    }
   };
 
   const streamResponse = async (
@@ -130,6 +145,7 @@ export const useChat = (chatId: string, folderId: string) => {
       const decoder = new TextDecoder();
       let assistantContent = '';
       let textBuffer = '';
+      let tokenUsage: { prompt_tokens: number; completion_tokens: number; total_tokens: number } | null = null;
 
       while (true) {
         const { done, value } = await reader.read();
@@ -151,6 +167,14 @@ export const useChat = (chatId: string, folderId: string) => {
 
           try {
             const parsed = JSON.parse(jsonStr);
+            
+            // Check for usage event from backend
+            if (parsed.type === 'usage' && parsed.usage) {
+              tokenUsage = parsed.usage;
+              console.log(`[useChat] Received token usage for ${model}:`, tokenUsage);
+              continue;
+            }
+            
             const content = parsed.choices?.[0]?.delta?.content;
             if (content) {
               assistantContent += content;
@@ -165,8 +189,16 @@ export const useChat = (chatId: string, folderId: string) => {
         }
       }
 
-      // Save to DB
-      await saveMessage('assistant', assistantContent, model, parentMessageId);
+      // Save to DB with token usage
+      const savedMsg = await saveMessage('assistant', assistantContent, model, parentMessageId, tokenUsage?.total_tokens);
+      
+      // Update local state with tokens
+      if (savedMsg && tokenUsage) {
+        setMessages(prev => prev.map(m => 
+          m.id === assistantId ? { ...m, id: savedMsg.id, tokens_used: tokenUsage!.total_tokens } : m
+        ));
+      }
+      
       return assistantContent;
 
     } catch (error: any) {
