@@ -7,7 +7,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { AI_MODELS, getModelById, getProviderName, DEFAULT_MODEL } from '@/lib/models';
+import { AI_MODELS, getModelById, getProviderName, getProviderColor, DEFAULT_MODEL } from '@/lib/models';
 import { cn } from '@/lib/utils';
 
 interface ModelSelectorProps {
@@ -26,7 +26,7 @@ export const ModelSelector = ({ value, onChange, className }: ModelSelectorProps
     return acc;
   }, {} as Record<string, typeof AI_MODELS>);
 
-  const providerOrder = ['openai', 'google', 'xai'] as const;
+  const providerOrder = ['openai', 'google', 'xai', 'perplexity'] as const;
 
   return (
     <Select value={value || DEFAULT_MODEL} onValueChange={onChange}>
@@ -34,7 +34,7 @@ export const ModelSelector = ({ value, onChange, className }: ModelSelectorProps
         <SelectValue>
           {selectedModel ? (
             <span className="flex items-center gap-2">
-              <span>{selectedModel.icon}</span>
+              <span className={cn("w-2 h-2 rounded-full", getProviderColor(selectedModel.provider).replace('text-', 'bg-'))} />
               <span className="truncate">{selectedModel.name}</span>
             </span>
           ) : (
@@ -55,7 +55,7 @@ export const ModelSelector = ({ value, onChange, className }: ModelSelectorProps
                 className="rounded-lg"
               >
                 <div className="flex items-center gap-2">
-                  <span>{model.icon}</span>
+                  <span className={cn("w-2 h-2 rounded-full", getProviderColor(model.provider).replace('text-', 'bg-'))} />
                   <div className="flex flex-col">
                     <span className="font-medium">{model.name}</span>
                     <span className="text-xs text-muted-foreground">

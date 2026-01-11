@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { encodeBase64 } from "jsr:@std/encoding/base64";
-import * as pdfjs from "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.0.379/build/pdf.min.mjs";
+import { extractText } from "https://esm.sh/unpdf@0.12.1";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -11,33 +11,18 @@ const corsHeaders = {
 const MAX_FILE_SIZE = 15 * 1024 * 1024; // 15MB
 const MIN_TEXT_LENGTH = 100; // Minimum characters for valid extraction
 
-// Fast local PDF extraction using pdf.js
+// Fast local PDF extraction using unpdf (Deno-compatible)
 async function extractTextFromPdfFast(fileData: Blob): Promise<string | null> {
   try {
-    console.log('Attempting fast local PDF extraction with pdf.js...');
+    console.log('Attempting fast local PDF extraction with unpdf...');
     const startTime = Date.now();
     const arrayBuffer = await fileData.arrayBuffer();
     
-    // Load the PDF document
-    const loadingTask = pdfjs.getDocument({ data: arrayBuffer });
-    const pdfDoc = await loadingTask.promise;
+    const { text, totalPages } = await extractText(new Uint8Array(arrayBuffer));
     
-    let fullText = '';
-    const numPages = pdfDoc.numPages;
-    
-    // Extract text from each page
-    for (let i = 1; i <= numPages; i++) {
-      const page = await pdfDoc.getPage(i);
-      const textContent = await page.getTextContent();
-      const pageText = textContent.items
-        .map((item: { str?: string }) => item.str || '')
-        .join(' ');
-      fullText += pageText + '\n\n';
-    }
-    
-    const trimmedText = fullText.trim();
+    const trimmedText = text.trim();
     if (trimmedText.length > MIN_TEXT_LENGTH) {
-      console.log(`Fast PDF extraction successful in ${Date.now() - startTime}ms, extracted ${trimmedText.length} characters from ${numPages} pages`);
+      console.log(`Fast PDF extraction successful in ${Date.now() - startTime}ms, extracted ${trimmedText.length} characters from ${totalPages} pages`);
       return trimmedText;
     }
     

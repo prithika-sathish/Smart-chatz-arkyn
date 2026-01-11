@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
@@ -39,6 +39,40 @@ export const useDocuments = (folderId: string) => {
       setDocuments(data as Document[] || []);
     }
     setLoading(false);
+  }, [user, folderId]);
+
+  // Real-time subscription for document status updates
+  useEffect(() => {
+    if (!user || !folderId) return;
+
+    const channel = supabase
+      .channel(`documents-${folderId}`)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'documents',
+        filter: `folder_id=eq.${folderId}`,
+      }, (payload) => {
+        if (payload.eventType === 'UPDATE') {
+          setDocuments(prev => prev.map(doc => 
+            doc.id === payload.new.id ? { ...doc, ...payload.new } as Document : doc
+          ));
+        } else if (payload.eventType === 'INSERT') {
+          // Check if document already exists to avoid duplicates
+          setDocuments(prev => {
+            const exists = prev.some(d => d.id === payload.new.id);
+            if (exists) return prev;
+            return [payload.new as Document, ...prev];
+          });
+        } else if (payload.eventType === 'DELETE') {
+          setDocuments(prev => prev.filter(doc => doc.id !== payload.old.id));
+        }
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, [user, folderId]);
 
   const uploadDocument = async (file: File) => {
@@ -82,7 +116,12 @@ export const useDocuments = (folderId: string) => {
         return null;
       }
 
-      setDocuments(prev => [data as Document, ...prev]);
+      // Add to local state immediately (realtime will handle updates)
+      setDocuments(prev => {
+        const exists = prev.some(d => d.id === data.id);
+        if (exists) return prev;
+        return [data as Document, ...prev];
+      });
       toast.success('Document uploaded');
 
       // Trigger processing
