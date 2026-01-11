@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Plus, MessageSquare, ArrowLeft, Search, MoreVertical, Pencil, Trash2, Upload, FileText, X, Sparkles, Loader2, RefreshCw } from 'lucide-react';
+import { Plus, MessageSquare, ArrowLeft, Search, MoreVertical, Pencil, Trash2, Upload, FileText, X, Sparkles, Loader2, RefreshCw, AlertCircle } from 'lucide-react';
 import { useChats } from '@/hooks/useChats';
 import { useDocuments } from '@/hooks/useDocuments';
 import { Button } from '@/components/ui/button';
@@ -293,6 +293,8 @@ export default function FolderView() {
                       <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-muted">
                         {doc.status === 'processing' || reprocessingId === doc.id ? (
                           <Loader2 className="h-4 w-4 text-muted-foreground animate-spin" />
+                        ) : doc.status === 'failed' ? (
+                          <AlertCircle className="h-4 w-4 text-destructive" />
                         ) : (
                           <FileText className="h-4 w-4 text-muted-foreground" />
                         )}
@@ -303,23 +305,32 @@ export default function FolderView() {
                           <span className="text-xs text-muted-foreground">Processing...</span>
                         )}
                         {doc.status === 'failed' && (
-                          <span className="text-xs text-destructive">Failed - click reprocess</span>
+                          <div className="flex items-center gap-1">
+                            <span className="text-xs text-destructive truncate max-w-[150px]" title={doc.error_message || 'Processing failed'}>
+                              {doc.error_message || 'Failed'}
+                            </span>
+                          </div>
                         )}
                         {doc.status === 'completed' && (
                           <span className="text-xs text-green-600">Ready</span>
                         )}
+                        {doc.status === 'pending' && (
+                          <span className="text-xs text-muted-foreground">Pending</span>
+                        )}
                       </div>
                       <div className="flex items-center gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity duration-150"
-                          onClick={() => handleReprocessDocument(doc.id)}
-                          disabled={reprocessingId === doc.id}
-                          title="Reprocess document"
-                        >
-                          <RefreshCw className={`h-3 w-3 ${reprocessingId === doc.id ? 'animate-spin' : ''}`} />
-                        </Button>
+                        {(doc.status === 'failed' || doc.status === 'completed') && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity duration-150"
+                            onClick={() => handleReprocessDocument(doc.id)}
+                            disabled={reprocessingId === doc.id}
+                            title={doc.status === 'failed' ? 'Retry processing' : 'Reprocess document'}
+                          >
+                            <RefreshCw className={`h-3 w-3 ${reprocessingId === doc.id ? 'animate-spin' : ''}`} />
+                          </Button>
+                        )}
                         <Button
                           variant="ghost"
                           size="icon"
