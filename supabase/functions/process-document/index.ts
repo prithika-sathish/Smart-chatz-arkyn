@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { encodeBase64 } from "jsr:@std/encoding/base64";
+import * as pdfjs from "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.0.379/build/pdf.min.mjs";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -8,6 +9,45 @@ const corsHeaders = {
 };
 
 const MAX_FILE_SIZE = 15 * 1024 * 1024; // 15MB
+const MIN_TEXT_LENGTH = 100; // Minimum characters for valid extraction
+
+// Fast local PDF extraction using pdf.js
+async function extractTextFromPdfFast(fileData: Blob): Promise<string | null> {
+  try {
+    console.log('Attempting fast local PDF extraction with pdf.js...');
+    const startTime = Date.now();
+    const arrayBuffer = await fileData.arrayBuffer();
+    
+    // Load the PDF document
+    const loadingTask = pdfjs.getDocument({ data: arrayBuffer });
+    const pdfDoc = await loadingTask.promise;
+    
+    let fullText = '';
+    const numPages = pdfDoc.numPages;
+    
+    // Extract text from each page
+    for (let i = 1; i <= numPages; i++) {
+      const page = await pdfDoc.getPage(i);
+      const textContent = await page.getTextContent();
+      const pageText = textContent.items
+        .map((item: { str?: string }) => item.str || '')
+        .join(' ');
+      fullText += pageText + '\n\n';
+    }
+    
+    const trimmedText = fullText.trim();
+    if (trimmedText.length > MIN_TEXT_LENGTH) {
+      console.log(`Fast PDF extraction successful in ${Date.now() - startTime}ms, extracted ${trimmedText.length} characters from ${numPages} pages`);
+      return trimmedText;
+    }
+    
+    console.log('Fast extraction returned insufficient text, falling back to AI...');
+    return null;
+  } catch (err) {
+    console.log('Fast PDF extraction failed, falling back to AI:', err instanceof Error ? err.message : err);
+    return null;
+  }
+}
 
 async function extractTextWithOpenAI(fileData: Blob, fileName: string): Promise<string> {
   const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY');
@@ -184,9 +224,17 @@ serve(async (req) => {
         // Plain text files - read directly
         text = await fileData.text();
         console.log('Extracted text file, length:', text.length);
-      } else if (isPdf || isDocx) {
-        // Use OpenAI to extract text from PDFs and DOCX
-        console.log('Using OpenAI to extract text from:', doc.file_type);
+      } else if (isPdf) {
+        // Try fast local extraction first, fall back to AI if needed
+        const fastText = await extractTextFromPdfFast(fileData);
+        if (fastText) {
+          text = fastText;
+        } else {
+          text = await extractTextWithOpenAI(fileData, doc.name);
+        }
+      } else if (isDocx) {
+        // DOCX still needs AI extraction
+        console.log('Using OpenAI to extract text from DOCX:', doc.file_type);
         text = await extractTextWithOpenAI(fileData, doc.name);
       } else {
         // For other formats, try to read as text or store basic info
