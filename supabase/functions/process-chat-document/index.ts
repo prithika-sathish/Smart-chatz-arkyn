@@ -174,7 +174,7 @@ serve(async (req) => {
     // Update status to processing and clear any previous error
     await supabase
       .from('chat_documents')
-      .update({ status: 'processing', error_message: null })
+      .update({ status: 'processing', error_message: null, processing_stage: 'parsing' })
       .eq('id', documentId);
 
     // Download file from chat-documents storage bucket
@@ -257,6 +257,9 @@ serve(async (req) => {
       });
     }
 
+    // Update stage to chunking
+    await supabase.from('chat_documents').update({ processing_stage: 'chunking' }).eq('id', documentId);
+
     // Split into chunks (2000 chars with 200 overlap)
     const chunks = splitIntoChunks(textContent);
     console.log('Created', chunks.length, 'chunks from', textContent.length, 'characters');
@@ -299,7 +302,7 @@ serve(async (req) => {
     // Update status to completed
     await supabase
       .from('chat_documents')
-      .update({ status: 'completed' })
+      .update({ status: 'completed', processing_stage: 'complete' })
       .eq('id', documentId);
 
     console.log(`Successfully processed chat document ${doc.name}: ${chunks.length} chunks created`);
