@@ -433,6 +433,8 @@ serve(async (req) => {
     return new Response(null, { headers: corsHeaders });
   }
 
+  const startTime = Date.now();
+
   try {
     const authHeader = req.headers.get('Authorization');
     if (!authHeader) {
@@ -448,6 +450,12 @@ serve(async (req) => {
       { global: { headers: { Authorization: authHeader } } }
     );
 
+    // Service role client for usage tracking
+    const serviceSupabase = createClient(
+      Deno.env.get('SUPABASE_URL')!,
+      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+    );
+
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), {
@@ -456,9 +464,40 @@ serve(async (req) => {
       });
     }
 
+    // Rate limiting: Get usage atomically
+    const { data: usage, error: usageError } = await serviceSupabase
+      .rpc('get_user_usage', { p_user_id: user.id });
+
+    if (usageError) {
+      console.error('[chat] Failed to get usage:', usageError);
+    }
+
+    if (usage) {
+      // Check message limit
+      if (usage.messages_today >= usage.messages_limit) {
+        return new Response(JSON.stringify({ 
+          error: 'Daily message limit reached. Try again tomorrow.',
+          code: 'LIMIT_REACHED'
+        }), { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+    }
+
     const { messages, model = 'gpt-4o', folderId, chatId, reuseChunkIds } = await req.json();
     console.log('[chat] Request received - model:', model, 'chatId:', chatId, 'folderId:', folderId);
-    const provider = getProviderFromModel(model);
+
+    // Check multi-model limit
+    const models = Array.isArray(model) ? model : [model];
+    if (usage && models.length > usage.multi_model_limit) {
+      const { data: isAdmin } = await serviceSupabase.rpc('is_admin', { p_user_id: user.id });
+      if (!isAdmin) {
+        return new Response(JSON.stringify({ 
+          error: `Maximum ${usage.multi_model_limit} models allowed at once`,
+          code: 'MULTI_MODEL_LIMIT'
+        }), { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+    }
+
+    const provider = getProviderFromModel(models[0]);
     console.log('[chat] Provider detected:', provider);
 
     let apiKey: string | undefined;
