@@ -1,20 +1,89 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { encodeBase64 } from "jsr:@std/encoding/base64";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
-function splitIntoChunks(text: string, chunkSize = 1000, overlap = 200): string[] {
-  const chunks: string[] = [];
-  let start = 0;
+const MAX_FILE_SIZE = 15 * 1024 * 1024; // 15MB
+
+async function extractTextWithOpenAI(fileData: Blob, fileName: string): Promise<string> {
+  const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY');
+  if (!OPENAI_API_KEY) {
+    throw new Error('OPENAI_API_KEY not configured');
+  }
+
+  // Validate file size
+  if (fileData.size > MAX_FILE_SIZE) {
+    throw new Error(`File too large (${Math.round(fileData.size / 1024 / 1024)}MB). Maximum: 15MB`);
+  }
+
+  // Safe base64 encoding using Deno standard library
+  const arrayBuffer = await fileData.arrayBuffer();
+  const base64 = encodeBase64(new Uint8Array(arrayBuffer));
   
-  while (start < text.length) {
-    const end = Math.min(start + chunkSize, text.length);
-    chunks.push(text.slice(start, end));
-    start = end - overlap;
-    if (start >= text.length - overlap) break;
+  const isPdf = fileName.toLowerCase().endsWith('.pdf');
+  const mimeType = isPdf 
+    ? 'application/pdf' 
+    : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+  console.log(`Extracting text from ${fileName} (${Math.round(fileData.size / 1024)}KB) using OpenAI`);
+
+  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${OPENAI_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: 'gpt-4o',
+      messages: [{
+        role: 'user',
+        content: [
+          { 
+            type: 'file', 
+            file: { 
+              filename: fileName,
+              file_data: `data:${mimeType};base64,${base64}` 
+            } 
+          },
+          { 
+            type: 'text', 
+            text: 'Extract ALL text content from this document. Return only the plain text, preserving structure and paragraphs. Do not add any commentary or formatting - just the document text.' 
+          }
+        ]
+      }],
+      max_tokens: 16000,
+    }),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    console.error('OpenAI API error:', response.status, errorText);
+    throw new Error(`OpenAI API error: ${response.status}`);
+  }
+
+  const result = await response.json();
+  const extractedText = result.choices?.[0]?.message?.content;
+  
+  if (!extractedText) {
+    throw new Error('No text extracted from document');
+  }
+  
+  console.log(`OpenAI extracted ${extractedText.length} characters`);
+  return extractedText;
+}
+
+function splitIntoChunks(text: string, chunkSize = 2000, overlap = 200): string[] {
+  const chunks: string[] = [];
+  
+  for (let i = 0; i < text.length; i += (chunkSize - overlap)) {
+    const chunk = text.slice(i, i + chunkSize);
+    if (chunk.trim().length > 0) {
+      chunks.push(chunk);
+    }
   }
   
   return chunks;
@@ -72,13 +141,15 @@ serve(async (req) => {
       });
     }
 
+    console.log('Processing chat document:', doc.name, 'Type:', doc.file_type, 'Chat:', doc.chat_id);
+
     // Update status to processing
     await supabase
       .from('chat_documents')
       .update({ status: 'processing' })
       .eq('id', documentId);
 
-    // Download file from storage
+    // Download file from chat-documents storage bucket
     const { data: fileData, error: downloadError } = await supabase.storage
       .from('chat-documents')
       .download(doc.file_path);
@@ -97,26 +168,54 @@ serve(async (req) => {
 
     // Extract text based on file type
     let textContent = '';
-    const fileType = doc.file_type.toLowerCase();
+    const fileType = doc.file_type?.toLowerCase() || '';
+    const fileName = doc.name?.toLowerCase() || '';
+    
+    const isPdf = fileType.includes('pdf') || fileName.endsWith('.pdf');
+    const isDocx = fileType.includes('document') || fileName.endsWith('.docx') || fileName.endsWith('.doc');
+    const isTxt = fileType.includes('text') || fileName.endsWith('.txt');
 
-    if (fileType === 'text/plain' || doc.name.endsWith('.txt')) {
-      textContent = await fileData.text();
-    } else if (fileType === 'application/pdf' || doc.name.endsWith('.pdf')) {
-      // For PDFs, store metadata for now (full parsing would need additional libraries)
-      textContent = `[PDF Document: ${doc.name}]\nThis is a PDF file. Content extraction is limited.`;
-    } else if (
-      fileType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
-      doc.name.endsWith('.docx')
-    ) {
-      textContent = `[Word Document: ${doc.name}]\nThis is a DOCX file. Content extraction is limited.`;
-    } else {
-      textContent = `[Document: ${doc.name}]\nFile type: ${fileType}`;
+    try {
+      if (isTxt) {
+        // Plain text files - read directly
+        textContent = await fileData.text();
+        console.log('Extracted text file, length:', textContent.length);
+      } else if (isPdf || isDocx) {
+        // Use OpenAI to extract text from PDFs and DOCX
+        console.log('Using OpenAI to extract text from:', doc.file_type);
+        textContent = await extractTextWithOpenAI(fileData, doc.name);
+      } else {
+        // For other formats, try to read as text
+        try {
+          textContent = await fileData.text();
+        } catch {
+          textContent = `Document: ${doc.name} (Unable to extract text from this format)`;
+        }
+      }
+    } catch (extractError) {
+      console.error('Text extraction error:', extractError);
+      textContent = `Document: ${doc.name}\n\nNote: Full text extraction failed. Error: ${extractError instanceof Error ? extractError.message : 'Unknown error'}`;
     }
 
-    // Split into chunks
-    const chunks = splitIntoChunks(textContent);
+    if (!textContent || textContent.trim().length === 0) {
+      textContent = `Document: ${doc.name} (Empty or unreadable content)`;
+    }
 
-    // Insert chunks
+    // Split into chunks (2000 chars with 200 overlap)
+    const chunks = splitIntoChunks(textContent);
+    console.log('Created', chunks.length, 'chunks from', textContent.length, 'characters');
+
+    // Delete existing chunks for this document (in case of reprocessing)
+    const { error: deleteError } = await supabase
+      .from('chat_document_chunks')
+      .delete()
+      .eq('chat_document_id', documentId);
+    
+    if (deleteError) {
+      console.error('Error deleting old chunks:', deleteError);
+    }
+
+    // Insert new chunks with correct keys
     const chunkInserts = chunks.map((content, index) => ({
       chat_document_id: documentId,
       chat_id: doc.chat_id,
@@ -147,7 +246,7 @@ serve(async (req) => {
       .update({ status: 'completed' })
       .eq('id', documentId);
 
-    console.log(`Processed chat document ${documentId}: ${chunks.length} chunks created`);
+    console.log(`Successfully processed chat document ${doc.name}: ${chunks.length} chunks created`);
 
     return new Response(JSON.stringify({ success: true, chunks: chunks.length }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
