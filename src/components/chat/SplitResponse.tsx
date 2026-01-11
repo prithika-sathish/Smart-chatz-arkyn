@@ -70,7 +70,7 @@ export const SplitResponse = ({
                   </div>
                   {modelInfo && (
                     <span className="inline-flex items-center gap-1 text-xs font-medium">
-                      {modelInfo.icon} {modelInfo.name}
+                      {modelInfo.name}
                     </span>
                   )}
                 </div>

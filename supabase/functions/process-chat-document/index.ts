@@ -20,7 +20,10 @@ async function extractTextFromPdfFast(fileData: Blob): Promise<string | null> {
     
     const { text, totalPages } = await extractText(new Uint8Array(arrayBuffer));
     
-    const trimmedText = text.trim();
+    // unpdf returns text as array of strings (one per page), join them
+    const fullText = Array.isArray(text) ? text.join('\n\n') : String(text);
+    const trimmedText = fullText.trim();
+    
     if (trimmedText.length > MIN_TEXT_LENGTH) {
       console.log(`Fast PDF extraction successful in ${Date.now() - startTime}ms, extracted ${trimmedText.length} characters from ${totalPages} pages`);
       return trimmedText;

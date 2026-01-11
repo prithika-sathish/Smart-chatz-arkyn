@@ -17,6 +17,7 @@ import { useTheme } from '@/contexts/ThemeContext';
 import { useProfile } from '@/hooks/useProfile';
 import { useUsageHistory } from '@/hooks/useUsageHistory';
 import { AI_MODELS, getProviderColor, getProviderName } from '@/lib/models';
+import { cn } from '@/lib/utils';
 
 const API_KEYS_CONFIG = [
   { id: 'OPENAI_API_KEY', name: 'OpenAI', description: 'GPT-4o, GPT-4o-mini, o1 models' },
@@ -271,7 +272,7 @@ const Settings = () => {
                           {models.map((model) => (
                             <SelectItem key={model.id} value={model.id}>
                               <div className="flex items-center gap-2">
-                                <span>{model.icon}</span>
+                                <span className={cn("w-2 h-2 rounded-full", getProviderColor(model.provider).replace('text-', 'bg-'))} />
                                 <span>{model.name}</span>
                               </div>
                             </SelectItem>
@@ -285,7 +286,7 @@ const Settings = () => {
                 {selectedModel && (
                   <div className="p-4 rounded-lg border border-border bg-muted/30">
                     <div className="flex items-center gap-2 mb-2">
-                      <span className="text-lg">{AI_MODELS.find(m => m.id === selectedModel)?.icon}</span>
+                      <span className={cn("w-3 h-3 rounded-full", getProviderColor(AI_MODELS.find(m => m.id === selectedModel)?.provider || '').replace('text-', 'bg-'))} />
                       <span className="font-medium">{getModelDisplayName(selectedModel)}</span>
                     </div>
                     <p className="text-sm text-muted-foreground">
