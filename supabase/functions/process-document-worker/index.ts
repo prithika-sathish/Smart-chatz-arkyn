@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { encodeBase64 } from "jsr:@std/encoding/base64";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -8,6 +9,11 @@ const corsHeaders = {
 
 const WORKER_SECRET = Deno.env.get('WORKER_SECRET');
 const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY');
+
+// Hard guardrails
+const MAX_FILE_SIZE_MB = 20;
+const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024;
+const EXTRACTION_TIMEOUT_MS = 120000; // 2 minutes
 
 interface Job {
   job_id: string;
@@ -51,66 +57,90 @@ async function extractTextFromPdfFast(fileData: Blob): Promise<string | null> {
   }
 }
 
-// Extract text using OpenAI for complex documents
+// Extract text using OpenAI Responses API with proper PDF handling
 async function extractTextWithOpenAI(fileData: Blob, fileName: string): Promise<string> {
   if (!OPENAI_API_KEY) {
     throw new Error('OPENAI_API_KEY not configured');
   }
 
-  const base64Data = await blobToBase64(fileData);
-  const fileType = fileName.split('.').pop()?.toLowerCase() || '';
+  const startTime = Date.now();
   
-  const response = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${OPENAI_API_KEY}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: 'gpt-4o-mini',
-      messages: [
-        {
-          role: 'system',
-          content: 'Extract all text content from this document. Return only the extracted text, preserving structure where possible. Do not add any commentary.',
-        },
-        {
-          role: 'user',
-          content: [
-            {
-              type: 'text',
-              text: `Extract all text from this ${fileType.toUpperCase()} document named "${fileName}":`,
-            },
-            {
-              type: 'image_url',
-              image_url: {
-                url: `data:application/octet-stream;base64,${base64Data}`,
-              },
-            },
-          ],
-        },
-      ],
-      max_tokens: 8000,
-    }),
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    console.error('[Worker] OpenAI extraction error:', errorText);
-    throw new Error(`OpenAI extraction failed: ${response.status}`);
-  }
-
-  const data = await response.json();
-  return data.choices[0]?.message?.content || '';
-}
-
-async function blobToBase64(blob: Blob): Promise<string> {
-  const buffer = await blob.arrayBuffer();
+  // Convert blob to Uint8Array and encode with Deno std (safe, no string concat)
+  const buffer = await fileData.arrayBuffer();
   const bytes = new Uint8Array(buffer);
-  let binary = '';
-  for (let i = 0; i < bytes.byteLength; i++) {
-    binary += String.fromCharCode(bytes[i]);
+  const base64Data = encodeBase64(bytes);
+  
+  console.log(`[Worker] Base64 encoding took ${Date.now() - startTime}ms for ${bytes.length} bytes`);
+
+  // Create AbortController for timeout (hard cancel)
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => {
+    console.log('[Worker] Aborting OpenAI request due to timeout');
+    controller.abort();
+  }, EXTRACTION_TIMEOUT_MS);
+
+  try {
+    // Use OpenAI Responses API with inline input_file (documented approach)
+    const response = await fetch('https://api.openai.com/v1/responses', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${OPENAI_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        input: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'input_file',
+                filename: fileName,
+                file_data: `data:application/pdf;base64,${base64Data}`,
+              },
+              {
+                type: 'input_text',
+                text: 'Extract all text content from this PDF document. Return only the extracted text, preserving structure and formatting. Do not add any commentary.',
+              },
+            ],
+          },
+        ],
+      }),
+    });
+
+    clearTimeout(timeoutId);
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.error('[Worker] OpenAI Responses API error:', response.status, errorText);
+      throw new Error(`OpenAI extraction failed: ${response.status} - ${errorText.slice(0, 200)}`);
+    }
+
+    const data = await response.json();
+    
+    // Responses API returns output_text directly or in output array
+    const extractedText = data.output_text || 
+                         data.output?.[0]?.content?.[0]?.text || 
+                         data.output?.find((o: any) => o.type === 'message')?.content?.find((c: any) => c.type === 'output_text')?.text ||
+                         '';
+    
+    const duration = Date.now() - startTime;
+    console.log(`[Worker] OpenAI extraction took ${duration}ms, extracted ${extractedText.length} chars`);
+    
+    if (extractedText.length < 50) {
+      throw new Error('OpenAI returned insufficient text from PDF');
+    }
+    
+    return extractedText;
+  } catch (error) {
+    clearTimeout(timeoutId);
+    
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw new Error(`PDF extraction timed out after ${EXTRACTION_TIMEOUT_MS / 1000} seconds`);
+    }
+    throw error;
   }
-  return btoa(binary);
 }
 
 // Split text into chunks
@@ -132,8 +162,9 @@ function splitIntoChunks(text: string, chunkSize = 2000, overlap = 200): string[
 async function processFolderDocument(
   serviceSupabase: any,
   job: Job
-): Promise<{ method: string; chunks: number }> {
+): Promise<{ method: string; chunks: number; duration_ms: number }> {
   console.log('[Worker] Processing folder document:', job.job_document_id);
+  const extractionStartTime = Date.now();
   
   // Get document details
   const { data: doc, error: docError } = await serviceSupabase
@@ -161,6 +192,14 @@ async function processFolderDocument(
     throw new Error(`Failed to download file: ${downloadError?.message}`);
   }
   
+  // HARD GUARDRAIL: Validate file size before extraction
+  if (fileData.size > MAX_FILE_SIZE_BYTES) {
+    const sizeMB = (fileData.size / 1024 / 1024).toFixed(1);
+    throw new Error(`File too large (${sizeMB}MB). Maximum allowed is ${MAX_FILE_SIZE_MB}MB.`);
+  }
+  
+  console.log(`[Worker] Downloaded ${doc.name}, size: ${(fileData.size / 1024).toFixed(1)}KB`);
+  
   // Extract text based on file type
   let extractedText = '';
   let extractionMethod = 'unknown';
@@ -171,19 +210,25 @@ async function processFolderDocument(
     extractionMethod = 'plain';
   } else if (fileExt === 'pdf') {
     // Try fast local extraction first
+    console.log('[Worker] Attempting unpdf extraction...');
     extractedText = await extractTextFromPdfFast(fileData) || '';
     extractionMethod = 'unpdf';
     
     // Fall back to OpenAI if needed
     if (extractedText.length < 100) {
+      console.log('[Worker] unpdf insufficient, falling back to OpenAI...');
       extractedText = await extractTextWithOpenAI(fileData, doc.name);
       extractionMethod = 'openai';
     }
   } else {
     // Use OpenAI for other formats
+    console.log('[Worker] Using OpenAI for non-PDF format:', fileExt);
     extractedText = await extractTextWithOpenAI(fileData, doc.name);
     extractionMethod = 'openai';
   }
+  
+  const extractionDuration = Date.now() - extractionStartTime;
+  console.log(`[Worker] Extraction complete: method=${extractionMethod}, chars=${extractedText.length}, duration=${extractionDuration}ms`);
   
   if (!extractedText || extractedText.length < 10) {
     throw new Error('No text could be extracted from document');
@@ -228,15 +273,16 @@ async function processFolderDocument(
     error_message: null,
   }).eq('id', doc.id);
   
-  return { method: extractionMethod, chunks: chunks.length };
+  return { method: extractionMethod, chunks: chunks.length, duration_ms: extractionDuration };
 }
 
 // Process a chat document
 async function processChatDocument(
   serviceSupabase: any,
   job: Job
-): Promise<{ method: string; chunks: number }> {
+): Promise<{ method: string; chunks: number; duration_ms: number }> {
   console.log('[Worker] Processing chat document:', job.job_chat_document_id);
+  const extractionStartTime = Date.now();
   
   // Get document details
   const { data: doc, error: docError } = await serviceSupabase
@@ -264,6 +310,14 @@ async function processChatDocument(
     throw new Error(`Failed to download file: ${downloadError?.message}`);
   }
   
+  // HARD GUARDRAIL: Validate file size before extraction
+  if (fileData.size > MAX_FILE_SIZE_BYTES) {
+    const sizeMB = (fileData.size / 1024 / 1024).toFixed(1);
+    throw new Error(`File too large (${sizeMB}MB). Maximum allowed is ${MAX_FILE_SIZE_MB}MB.`);
+  }
+  
+  console.log(`[Worker] Downloaded ${doc.name}, size: ${(fileData.size / 1024).toFixed(1)}KB`);
+  
   // Extract text based on file type
   let extractedText = '';
   let extractionMethod = 'unknown';
@@ -273,17 +327,26 @@ async function processChatDocument(
     extractedText = await fileData.text();
     extractionMethod = 'plain';
   } else if (fileExt === 'pdf') {
+    // Try fast local extraction first
+    console.log('[Worker] Attempting unpdf extraction...');
     extractedText = await extractTextFromPdfFast(fileData) || '';
     extractionMethod = 'unpdf';
     
+    // Fall back to OpenAI if needed
     if (extractedText.length < 100) {
+      console.log('[Worker] unpdf insufficient, falling back to OpenAI...');
       extractedText = await extractTextWithOpenAI(fileData, doc.name);
       extractionMethod = 'openai';
     }
   } else {
+    // Use OpenAI for other formats
+    console.log('[Worker] Using OpenAI for non-PDF format:', fileExt);
     extractedText = await extractTextWithOpenAI(fileData, doc.name);
     extractionMethod = 'openai';
   }
+  
+  const extractionDuration = Date.now() - extractionStartTime;
+  console.log(`[Worker] Extraction complete: method=${extractionMethod}, chars=${extractedText.length}, duration=${extractionDuration}ms`);
   
   if (!extractedText || extractedText.length < 10) {
     throw new Error('No text could be extracted from document');
@@ -328,7 +391,7 @@ async function processChatDocument(
     error_message: null,
   }).eq('id', doc.id);
   
-  return { method: extractionMethod, chunks: chunks.length };
+  return { method: extractionMethod, chunks: chunks.length, duration_ms: extractionDuration };
 }
 
 // Log processing events
@@ -346,6 +409,7 @@ async function logProcessingEvent(
     provider?: string;
     model?: string;
     tokens_used?: number;
+    metadata?: Record<string, any>;
   }
 ) {
   try {
@@ -402,6 +466,15 @@ serve(async (req) => {
     const startTime = Date.now();
     console.log(`[Worker] Processing job ${job.job_id}, attempt ${job.job_attempts}, scope ${job.job_scope}`);
 
+    // Log job start
+    await logProcessingEvent(serviceSupabase, {
+      user_id: job.job_user_id,
+      job_id: job.job_id,
+      document_id: job.job_document_id || job.job_chat_document_id || undefined,
+      event_type: 'doc_start',
+      metadata: { attempt: job.job_attempts, scope: job.job_scope },
+    });
+
     // Step 2: Check usage limits (atomic get)
     const { data: usage, error: usageError } = await serviceSupabase
       .rpc('get_user_usage', { p_user_id: job.job_user_id });
@@ -432,7 +505,7 @@ serve(async (req) => {
 
     try {
       // Step 3: Process document based on scope
-      let result: { method: string; chunks: number };
+      let result: { method: string; chunks: number; duration_ms: number };
       
       if (job.job_scope === 'folder') {
         result = await processFolderDocument(serviceSupabase, job);
@@ -450,7 +523,7 @@ serve(async (req) => {
       // Atomic increment usage
       await serviceSupabase.rpc('increment_doc_processing', { p_user_id: job.job_user_id });
 
-      // Log success
+      // Log success with extraction details
       await logProcessingEvent(serviceSupabase, {
         user_id: job.job_user_id,
         job_id: job.job_id,
@@ -459,6 +532,7 @@ serve(async (req) => {
         extraction_method: result.method,
         duration_ms: Date.now() - startTime,
         chunk_count: result.chunks,
+        metadata: { extraction_duration_ms: result.duration_ms },
       });
 
       console.log(`[Worker] Job ${job.job_id} completed in ${Date.now() - startTime}ms using ${result.method}`);
@@ -466,6 +540,7 @@ serve(async (req) => {
         success: true, 
         job_id: job.job_id,
         duration_ms: Date.now() - startTime,
+        extraction_duration_ms: result.duration_ms,
         chunks: result.chunks,
         method: result.method,
       }), {
@@ -491,7 +566,7 @@ serve(async (req) => {
         updated_at: new Date().toISOString(),
       }).eq('id', job.job_id);
 
-      // Update document status to failed
+      // Update document status to failed with clear error message
       const docTable = job.job_scope === 'folder' ? 'documents' : 'chat_documents';
       const docId = job.job_document_id || job.job_chat_document_id;
       await serviceSupabase.from(docTable).update({
@@ -499,7 +574,7 @@ serve(async (req) => {
         error_message: errorMsg,
       }).eq('id', docId);
 
-      // Log failure
+      // Log failure with details
       await logProcessingEvent(serviceSupabase, {
         user_id: job.job_user_id,
         job_id: job.job_id,
@@ -507,6 +582,7 @@ serve(async (req) => {
         event_type: 'doc_fail',
         error_message: errorMsg,
         duration_ms: Date.now() - startTime,
+        metadata: { attempt: job.job_attempts, new_status: newStatus },
       });
 
       return new Response(JSON.stringify({ 
