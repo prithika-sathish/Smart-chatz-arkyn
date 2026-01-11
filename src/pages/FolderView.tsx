@@ -19,13 +19,13 @@ const containerVariants = {
   hidden: { opacity: 0 },
   show: {
     opacity: 1,
-    transition: { staggerChildren: 0.02 }
+    transition: { staggerChildren: 0.02, delayChildren: 0.03 }
   }
 };
 
 const itemVariants = {
-  hidden: { opacity: 0, y: 8 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.15 } }
+  hidden: { opacity: 0, y: 6 },
+  show: { opacity: 1, y: 0 }
 };
 
 export default function FolderView() {
@@ -52,7 +52,6 @@ export default function FolderView() {
       
       if (error) throw error;
       toast.success('Document reprocessing started');
-      loadDocuments();
     } catch (err) {
       console.error('Reprocess error:', err);
       toast.error('Failed to reprocess document');
@@ -115,9 +114,9 @@ export default function FolderView() {
           {/* Chats Section */}
           <div className="lg:col-span-2 space-y-6">
             <motion.div
-              initial={{ opacity: 0, y: -10 }}
+              initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.2 }}
+              transition={{ duration: 0.15 }}
               className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
             >
               <div>
@@ -132,7 +131,7 @@ export default function FolderView() {
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              transition={{ delay: 0.05, duration: 0.2 }}
+              transition={{ delay: 0.03, duration: 0.15 }}
               className="relative"
             >
               <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -158,9 +157,9 @@ export default function FolderView() {
               </div>
             ) : chats.length === 0 ? (
               <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
+                initial={{ opacity: 0, scale: 0.98 }}
                 animate={{ opacity: 1, scale: 1 }}
-                transition={{ duration: 0.2 }}
+                transition={{ duration: 0.15 }}
                 className="text-center py-16"
               >
                 <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-muted mb-4">
@@ -183,10 +182,10 @@ export default function FolderView() {
                   <motion.div
                     key={chat.id}
                     variants={itemVariants}
-                    className="group flex items-center gap-3 bg-card hover:bg-accent/50 border border-border/50 rounded-xl p-4 cursor-pointer transition-colors duration-150"
+                    className="group flex items-center gap-3 bg-card hover:bg-accent/50 border border-border/50 rounded-xl p-4 cursor-pointer transition-colors duration-100"
                     onClick={() => navigate(`/folder/${folderId}/chat/${chat.id}`)}
                   >
-                    <div className="flex items-center justify-center w-10 h-10 rounded-lg bg-muted group-hover:bg-primary/10 transition-colors duration-150">
+                    <div className="flex items-center justify-center w-10 h-10 rounded-lg bg-muted group-hover:bg-primary/10 transition-colors duration-100">
                       <MessageSquare className="h-5 w-5 text-muted-foreground group-hover:text-primary" />
                     </div>
                     <div className="flex-1 min-w-0">
@@ -200,7 +199,7 @@ export default function FolderView() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity duration-150"
+                          className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity duration-100"
                         >
                           <MoreVertical className="h-4 w-4" />
                         </Button>
@@ -226,9 +225,9 @@ export default function FolderView() {
           {/* Documents Section */}
           <div className="space-y-6">
             <motion.div
-              initial={{ opacity: 0, y: -10 }}
+              initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.2 }}
+              transition={{ duration: 0.15 }}
               className="flex items-center justify-between"
             >
               <div>
@@ -270,7 +269,7 @@ export default function FolderView() {
                 <motion.div
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
-                  transition={{ duration: 0.2 }}
+                  transition={{ duration: 0.15 }}
                   className="text-center py-12 border border-dashed border-border/50 rounded-xl"
                 >
                   <FileText className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
@@ -323,7 +322,7 @@ export default function FolderView() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity duration-150"
+                            className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity duration-100"
                             onClick={() => handleReprocessDocument(doc.id)}
                             disabled={reprocessingId === doc.id}
                             title={doc.status === 'failed' ? 'Retry processing' : 'Reprocess document'}
@@ -334,7 +333,7 @@ export default function FolderView() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity duration-150"
+                          className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity duration-100"
                           onClick={() => deleteDocument(doc.id)}
                         >
                           <X className="h-3 w-3" />

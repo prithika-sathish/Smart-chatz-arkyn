@@ -16,13 +16,14 @@ const containerVariants = {
   show: {
     opacity: 1,
     transition: {
-      staggerChildren: 0.1
+      staggerChildren: 0.03,
+      delayChildren: 0.05
     }
   }
 };
 
 const itemVariants = {
-  hidden: { opacity: 0, y: 20 },
+  hidden: { opacity: 0, y: 12 },
   show: { opacity: 1, y: 0 }
 };
 
@@ -67,8 +68,9 @@ export default function Dashboard() {
       <main className="container mx-auto px-6 py-8">
         {/* Page Header */}
         <motion.div
-          initial={{ opacity: 0, y: -10 }}
+          initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.15 }}
           className="flex items-center justify-between mb-8"
         >
           <div>
@@ -108,8 +110,9 @@ export default function Dashboard() {
           </div>
         ) : folders.length === 0 ? (
           <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
+            initial={{ opacity: 0, scale: 0.98 }}
             animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.15 }}
             className="text-center py-20"
           >
             <div className="inline-flex items-center justify-center w-20 h-20 rounded-2xl bg-muted mb-6">
@@ -132,11 +135,11 @@ export default function Dashboard() {
               <motion.div
                 key={folder.id}
                 variants={itemVariants}
-                className="group relative bg-card hover:bg-accent/50 border border-border/50 rounded-2xl p-5 cursor-pointer transition-all duration-200 hover:shadow-lg hover:-translate-y-0.5"
+                className="group relative bg-card hover:bg-accent/50 border border-border/50 rounded-2xl p-5 cursor-pointer transition-colors duration-150 hover:shadow-lg"
                 onClick={() => navigate(`/folder/${folder.id}`)}
               >
                 <div className="flex items-start justify-between mb-4">
-                  <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-primary/10 group-hover:bg-primary/20 transition-colors">
+                  <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-primary/10 group-hover:bg-primary/20 transition-colors duration-150">
                     <Folder className="h-6 w-6 text-primary" />
                   </div>
                   <DropdownMenu>
@@ -144,7 +147,7 @@ export default function Dashboard() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity"
+                        className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity duration-150"
                       >
                         <MoreVertical className="h-4 w-4" />
                       </Button>

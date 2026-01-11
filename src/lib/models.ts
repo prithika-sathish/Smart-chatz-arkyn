@@ -3,7 +3,6 @@ export interface AIModel {
   name: string;
   provider: 'openai' | 'google' | 'xai' | 'perplexity';
   description: string;
-  icon: string;
 }
 
 export const AI_MODELS: AIModel[] = [
@@ -13,14 +12,12 @@ export const AI_MODELS: AIModel[] = [
     name: 'GPT-4o',
     provider: 'openai',
     description: 'Most capable OpenAI model',
-    icon: '🧠',
   },
   {
     id: 'gpt-4o-mini',
     name: 'GPT-4o Mini',
     provider: 'openai',
     description: 'Fast and efficient',
-    icon: '⚡',
   },
   // Google Models
   {
@@ -28,14 +25,12 @@ export const AI_MODELS: AIModel[] = [
     name: 'Gemini 2.0 Flash',
     provider: 'google',
     description: 'Latest Gemini, ultra fast',
-    icon: '✨',
   },
   {
     id: 'gemini-1.5-pro',
     name: 'Gemini 1.5 Pro',
     provider: 'google',
     description: 'Powerful reasoning',
-    icon: '🌟',
   },
   // xAI Models
   {
@@ -43,14 +38,12 @@ export const AI_MODELS: AIModel[] = [
     name: 'Grok 3',
     provider: 'xai',
     description: 'Most capable Grok model',
-    icon: '🚀',
   },
   {
     id: 'grok-3-mini',
     name: 'Grok 3 Mini',
     provider: 'xai',
     description: 'Fast thinking mode',
-    icon: '💡',
   },
   // Perplexity Models
   {
@@ -58,14 +51,12 @@ export const AI_MODELS: AIModel[] = [
     name: 'Perplexity Sonar',
     provider: 'perplexity',
     description: 'Fast web search AI',
-    icon: '🔍',
   },
   {
     id: 'sonar-pro',
     name: 'Perplexity Sonar Pro',
     provider: 'perplexity',
     description: 'Multi-step reasoning with citations',
-    icon: '🎯',
   },
 ];
 
