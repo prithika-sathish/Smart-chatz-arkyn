@@ -380,7 +380,9 @@ serve(async (req) => {
     }
 
     const { messages, model = 'gpt-4o', folderId, chatId, reuseChunkIds } = await req.json();
+    console.log('[chat] Request received - model:', model, 'chatId:', chatId, 'folderId:', folderId);
     const provider = getProviderFromModel(model);
+    console.log('[chat] Provider detected:', provider);
 
     // Get API key based on provider
     let apiKey: string | undefined;
