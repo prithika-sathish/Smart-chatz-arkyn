@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowLeft, Download, FileText, Sparkles, Files } from 'lucide-react';
+import { ArrowLeft, Download, FileText, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ChatMessage } from './ChatMessage';
 import { ChatInput } from './ChatInput';
+import { ChatDocumentsList } from './ChatDocumentsList';
 import { DropZone } from '@/components/DropZone';
 import { useChat } from '@/hooks/useChat';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -19,6 +20,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { TooltipProvider } from '@/components/ui/tooltip';
 
 interface ChatDocument {
   id: string;
@@ -200,7 +202,7 @@ export const ChatView = () => {
                 <h1 className="font-semibold">Chat</h1>
                 {chatDocs.length > 0 && (
                   <div className="flex items-center gap-1 px-2 py-1 bg-muted rounded-lg text-xs text-muted-foreground">
-                    <Files className="w-3 h-3" />
+                    <FileText className="w-3 h-3" />
                     <span>{chatDocs.length} doc{chatDocs.length > 1 ? 's' : ''}</span>
                   </div>
                 )}
@@ -234,6 +236,18 @@ export const ChatView = () => {
         {/* Messages */}
         <div className="flex-1 overflow-y-auto scrollbar-thin">
           <div className="max-w-3xl mx-auto py-6 px-4">
+            {/* Chat Documents List */}
+            {chatDocs.length > 0 && (
+              <div className="mb-6">
+                <TooltipProvider>
+                  <ChatDocumentsList
+                    documents={chatDocs}
+                    onDocumentDeleted={(id) => setChatDocs(prev => prev.filter(d => d.id !== id))}
+                    onDocumentPromoted={(id) => toast.info('Document available in folder knowledge pool')}
+                  />
+                </TooltipProvider>
+              </div>
+            )}
             {messages.length === 0 && !isLoading && (
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
