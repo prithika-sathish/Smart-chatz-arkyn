@@ -62,6 +62,7 @@ export type Database = {
       chat_documents: {
         Row: {
           chat_id: string
+          content_hash: string | null
           created_at: string
           file_path: string
           file_size: number | null
@@ -74,6 +75,7 @@ export type Database = {
         }
         Insert: {
           chat_id: string
+          content_hash?: string | null
           created_at?: string
           file_path: string
           file_size?: number | null
@@ -86,6 +88,7 @@ export type Database = {
         }
         Update: {
           chat_id?: string
+          content_hash?: string | null
           created_at?: string
           file_path?: string
           file_size?: number | null
@@ -194,6 +197,7 @@ export type Database = {
       }
       documents: {
         Row: {
+          content_hash: string | null
           created_at: string
           file_path: string
           file_size: number | null
@@ -206,6 +210,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          content_hash?: string | null
           created_at?: string
           file_path: string
           file_size?: number | null
@@ -218,6 +223,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          content_hash?: string | null
           created_at?: string
           file_path?: string
           file_size?: number | null
