@@ -76,41 +76,88 @@ async function extractTextWithOpenAI(fileData: Blob, fileName: string): Promise<
   return extractedText;
 }
 
+function splitIntoChunks(text: string, chunkSize = 2000, overlap = 200): string[] {
+  const chunks: string[] = [];
+  
+  for (let i = 0; i < text.length; i += (chunkSize - overlap)) {
+    const chunk = text.slice(i, i + chunkSize);
+    if (chunk.trim().length > 0) {
+      chunks.push(chunk);
+    }
+  }
+  
+  return chunks;
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
   }
 
   try {
-    const { documentId } = await req.json();
-    
+    // 1. Require Authorization header
+    const authHeader = req.headers.get('Authorization');
+    if (!authHeader) {
+      console.error('Missing Authorization header');
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    // 2. Create client with user context for RLS
     const supabase = createClient(
       Deno.env.get('SUPABASE_URL')!,
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+      Deno.env.get('SUPABASE_ANON_KEY')!,
+      { global: { headers: { Authorization: authHeader } } }
     );
 
-    // Get document
+    // 3. Verify user identity
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) {
+      console.error('Auth error:', authError);
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const { documentId } = await req.json();
+    if (!documentId) {
+      return new Response(JSON.stringify({ error: 'documentId required' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    // 4. Verify document ownership through RLS-protected query
     const { data: doc, error: docError } = await supabase
       .from('documents')
       .select('*')
       .eq('id', documentId)
+      .eq('user_id', user.id)
       .single();
 
     if (docError || !doc) {
-      console.error('Document not found:', docError);
+      console.error('Document not found or access denied:', docError);
       return new Response(JSON.stringify({ error: 'Document not found' }), {
         status: 404,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
-    console.log('Processing document:', doc.name, 'Type:', doc.file_type, 'Size:', doc.file_size);
+    console.log('Processing document:', doc.name, 'Type:', doc.file_type, 'Size:', doc.file_size, 'User:', user.id);
 
     // Update status to processing and clear any previous error
     await supabase.from('documents').update({ status: 'processing', error_message: null }).eq('id', documentId);
 
-    // Download file
-    const { data: fileData, error: fileError } = await supabase.storage
+    // Download file - use service role only for storage access after ownership is verified
+    const serviceSupabase = createClient(
+      Deno.env.get('SUPABASE_URL')!,
+      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+    );
+
+    const { data: fileData, error: fileError } = await serviceSupabase.storage
       .from('documents')
       .download(doc.file_path);
 
@@ -178,35 +225,33 @@ serve(async (req) => {
     }
 
     // Split into chunks (2000 chars with 200 overlap)
-    const chunkSize = 2000;
-    const overlap = 200;
-    const chunks: string[] = [];
-    
-    for (let i = 0; i < text.length; i += (chunkSize - overlap)) {
-      const chunk = text.slice(i, i + chunkSize);
-      if (chunk.trim().length > 0) {
-        chunks.push(chunk);
-      }
-    }
-
+    const chunks = splitIntoChunks(text);
     console.log('Created', chunks.length, 'chunks from', text.length, 'characters');
 
     // Delete existing chunks for this document (in case of reprocessing)
     await supabase.from('document_chunks').delete().eq('document_id', documentId);
 
     // Store chunks
-    for (let i = 0; i < chunks.length; i++) {
-      const { error: chunkError } = await supabase.from('document_chunks').insert({
-        document_id: documentId,
-        folder_id: doc.folder_id,
-        user_id: doc.user_id,
-        content: chunks[i],
-        chunk_index: i,
+    const chunkInserts = chunks.map((content, index) => ({
+      document_id: documentId,
+      folder_id: doc.folder_id,
+      user_id: user.id,
+      content,
+      chunk_index: index,
+    }));
+
+    const { error: chunksError } = await supabase.from('document_chunks').insert(chunkInserts);
+    
+    if (chunksError) {
+      console.error('Error storing chunks:', chunksError);
+      await supabase.from('documents').update({ 
+        status: 'failed', 
+        error_message: 'Failed to save document chunks' 
+      }).eq('id', documentId);
+      return new Response(JSON.stringify({ error: 'Failed to save chunks' }), {
+        status: 500,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
-      
-      if (chunkError) {
-        console.error('Error storing chunk', i, ':', chunkError);
-      }
     }
 
     // Update status to completed
