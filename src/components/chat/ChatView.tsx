@@ -143,25 +143,39 @@ export const ChatView = () => {
     regenerate(messageId, newModel);
   };
 
-  // Group messages for split view rendering
+  // Group messages for split view rendering - use parent_message_id for proper linking
   const groupedMessages = (): { userMessage?: Message; responses: Message[] }[] => {
     const groups: { userMessage?: Message; responses: Message[] }[] = [];
-    let currentGroup: { userMessage?: Message; responses: Message[] } = { responses: [] };
+    const userMessages = messages.filter(m => m.role === 'user');
+    const processedAssistantIds = new Set<string>();
 
-    messages.forEach((msg) => {
-      if (msg.role === 'user') {
-        if (currentGroup.userMessage || currentGroup.responses.length > 0) {
-          groups.push(currentGroup);
+    userMessages.forEach((userMsg) => {
+      // Find all assistant messages that reference this user message via parent_message_id
+      const linkedResponses = messages.filter(
+        m => m.role === 'assistant' && m.parent_message_id === userMsg.id
+      );
+      
+      linkedResponses.forEach(r => processedAssistantIds.add(r.id));
+      
+      if (linkedResponses.length > 0) {
+        groups.push({ userMessage: userMsg, responses: linkedResponses });
+      } else {
+        // Fallback: find sequential assistant messages after this user message (for legacy data)
+        const userIndex = messages.indexOf(userMsg);
+        const sequentialResponses: Message[] = [];
+        
+        for (let i = userIndex + 1; i < messages.length; i++) {
+          const msg = messages[i];
+          if (msg.role === 'user') break;
+          if (msg.role === 'assistant' && !processedAssistantIds.has(msg.id)) {
+            sequentialResponses.push(msg);
+            processedAssistantIds.add(msg.id);
+          }
         }
-        currentGroup = { userMessage: msg, responses: [] };
-      } else if (msg.role === 'assistant') {
-        currentGroup.responses.push(msg);
+        
+        groups.push({ userMessage: userMsg, responses: sequentialResponses });
       }
     });
-
-    if (currentGroup.userMessage || currentGroup.responses.length > 0) {
-      groups.push(currentGroup);
-    }
 
     return groups;
   };

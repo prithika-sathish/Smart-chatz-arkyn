@@ -108,15 +108,16 @@ export const useChat = (chatId: string, folderId: string) => {
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
         const errorMessage = errorData.error || 'Failed to get response';
+        console.error(`API error for ${model}:`, response.status, errorMessage);
         
-        if (response.status === 429) {
-          toast.error('Rate limit exceeded. Please wait or try a different model.', { duration: 5000 });
+        if (response.status === 401) {
+          toast.error(`Invalid API key for ${model}. Please check your configuration.`, { duration: 8000 });
+        } else if (response.status === 429) {
+          toast.error(`${model}: Rate limit exceeded. Please wait or try a different model.`, { duration: 5000 });
         } else if (response.status === 402) {
-          toast.error(errorMessage.includes('OpenAI') 
-            ? 'OpenAI billing issue. Add credits or use Gemini/Grok instead.'
-            : 'Payment required. Please add credits.', { duration: 8000 });
+          toast.error(`${model}: ${errorMessage}`, { duration: 8000 });
         } else {
-          toast.error(errorMessage);
+          toast.error(`${model}: ${errorMessage}`);
         }
         
         setMessages(prev => prev.filter(m => m.id !== assistantId));
@@ -188,6 +189,8 @@ export const useChat = (chatId: string, folderId: string) => {
     if (!content.trim() || !session) return;
 
     const modelList = Array.isArray(models) ? models : [models];
+    console.log('[useChat] sendMessage called with models:', modelList);
+    
     if (modelList.length === 0) {
       toast.error('Please select at least one model');
       return;
@@ -196,18 +199,33 @@ export const useChat = (chatId: string, folderId: string) => {
     setIsLoading(true);
     setIsStreaming(true);
 
-    // Add user message
+    // Add user message with temporary ID
+    const tempUserMsgId = crypto.randomUUID();
     const userMessage: Message = {
-      id: crypto.randomUUID(),
+      id: tempUserMsgId,
       role: 'user',
       content,
       created_at: new Date().toISOString(),
     };
     setMessages(prev => [...prev, userMessage]);
 
-    // Save user message to DB
+    // Save user message to DB and get actual ID
     const savedUserMsg = await saveMessage('user', content);
-    const userMsgId = savedUserMsg?.id || userMessage.id;
+    if (!savedUserMsg) {
+      toast.error('Failed to save message');
+      setIsLoading(false);
+      setIsStreaming(false);
+      return;
+    }
+    
+    const userMsgId = savedUserMsg.id;
+    console.log('[useChat] User message saved with ID:', userMsgId);
+    
+    // Update the temp ID to the real one in state
+    setMessages(prev => prev.map(m => 
+      m.id === tempUserMsgId ? { ...m, id: userMsgId } : m
+    ));
+    userMessage.id = userMsgId; // Update for streaming context
 
     // Create placeholders for all assistant messages
     const assistantPlaceholders = modelList.map(model => ({
@@ -219,9 +237,10 @@ export const useChat = (chatId: string, folderId: string) => {
       parent_message_id: userMsgId,
     }));
 
+    console.log('[useChat] Created assistant placeholders:', assistantPlaceholders.map(p => ({ id: p.id, model: p.model, parent: p.parent_message_id })));
     setMessages(prev => [...prev, ...assistantPlaceholders]);
 
-    // Get previous messages for context (excluding our new placeholders)
+    // Get previous messages for context (excluding our new user msg and placeholders)
     const previousMessages = messages;
 
     // Stream all responses in parallel
