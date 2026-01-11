@@ -59,7 +59,7 @@ export default function Dashboard() {
             <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-primary/10">
               <Sparkles className="w-5 h-5 text-primary" />
             </div>
-            <h1 className="text-xl font-bold tracking-tight">AI Chat</h1>
+            <h1 className="text-xl font-bold tracking-tight">OnlyChatz</h1>
           </div>
           <UserMenu />
         </div>

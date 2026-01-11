@@ -52,46 +52,46 @@
   }
 
   .dark {
-    --background: 0 0% 4%;
-    --foreground: 0 0% 95%;
+    --background: 220 15% 5%;
+    --foreground: 210 20% 95%;
 
-    --card: 0 0% 7%;
-    --card-foreground: 0 0% 95%;
+    --card: 220 15% 8%;
+    --card-foreground: 210 20% 95%;
 
-    --popover: 0 0% 7%;
-    --popover-foreground: 0 0% 95%;
+    --popover: 220 15% 8%;
+    --popover-foreground: 210 20% 95%;
 
-    --primary: 0 0% 98%;
-    --primary-foreground: 0 0% 9%;
+    --primary: 265 85% 65%;
+    --primary-foreground: 0 0% 100%;
 
-    --secondary: 0 0% 12%;
-    --secondary-foreground: 0 0% 95%;
+    --secondary: 220 15% 13%;
+    --secondary-foreground: 210 20% 95%;
 
-    --muted: 0 0% 12%;
-    --muted-foreground: 0 0% 55%;
+    --muted: 220 15% 13%;
+    --muted-foreground: 215 15% 55%;
 
-    --accent: 0 0% 15%;
-    --accent-foreground: 0 0% 95%;
+    --accent: 265 50% 20%;
+    --accent-foreground: 210 20% 95%;
 
-    --destructive: 0 62.8% 30.6%;
+    --destructive: 0 70% 50%;
     --destructive-foreground: 0 0% 98%;
 
-    --border: 0 0% 15%;
-    --input: 0 0% 15%;
-    --ring: 0 0% 80%;
+    --border: 220 15% 18%;
+    --input: 220 15% 18%;
+    --ring: 265 85% 65%;
 
-    --sidebar-background: 0 0% 6%;
-    --sidebar-foreground: 0 0% 85%;
-    --sidebar-primary: 217 91% 60%;
+    --sidebar-background: 220 15% 6%;
+    --sidebar-foreground: 210 15% 85%;
+    --sidebar-primary: 265 85% 65%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 0 0% 12%;
-    --sidebar-accent-foreground: 0 0% 95%;
-    --sidebar-border: 0 0% 15%;
-    --sidebar-ring: 217.2 91.2% 59.8%;
+    --sidebar-accent: 220 15% 12%;
+    --sidebar-accent-foreground: 210 20% 95%;
+    --sidebar-border: 220 15% 18%;
+    --sidebar-ring: 265 85% 65%;
 
-    /* Custom Grok tokens */
-    --glow: 217 91% 60%;
-    --success: 142 71% 45%;
+    /* Custom tokens - vibrant purple accent */
+    --glow: 265 85% 65%;
+    --success: 150 70% 45%;
     --warning: 38 92% 50%;
   }
 }
@@ -136,15 +136,15 @@
   .dark .glass-glossy {
     background: linear-gradient(
       135deg,
-      hsl(0 0% 10% / 0.95) 0%,
-      hsl(0 0% 8% / 0.9) 50%,
-      hsl(0 0% 11% / 0.92) 100%
+      hsl(220 15% 10% / 0.95) 0%,
+      hsl(220 15% 8% / 0.9) 50%,
+      hsl(220 15% 11% / 0.92) 100%
     );
-    border: 1px solid hsl(0 0% 100% / 0.08);
+    border: 1px solid hsl(265 85% 65% / 0.15);
     box-shadow: 
-      inset 0 1px 1px hsl(0 0% 100% / 0.06),
+      inset 0 1px 1px hsl(265 85% 80% / 0.05),
       inset 0 -1px 1px hsl(0 0% 0% / 0.2),
-      0 4px 32px -8px hsl(0 0% 0% / 0.5),
+      0 4px 32px -8px hsl(265 85% 30% / 0.3),
       0 1px 4px hsl(0 0% 0% / 0.3);
   }
 
@@ -163,13 +163,13 @@
   .dark .glass-glossy-sm {
     background: linear-gradient(
       135deg,
-      hsl(0 0% 14% / 0.9) 0%,
-      hsl(0 0% 11% / 0.85) 100%
+      hsl(220 15% 14% / 0.9) 0%,
+      hsl(220 15% 11% / 0.85) 100%
     );
-    border: 1px solid hsl(0 0% 100% / 0.06);
+    border: 1px solid hsl(265 85% 65% / 0.1);
     box-shadow: 
-      inset 0 1px 0 hsl(0 0% 100% / 0.04),
-      0 2px 12px -2px hsl(0 0% 0% / 0.4);
+      inset 0 1px 0 hsl(265 85% 80% / 0.03),
+      0 2px 12px -2px hsl(265 85% 30% / 0.2);
   }
 
   /* Premium header bar */
@@ -186,11 +186,11 @@
   .dark .glass-header {
     background: linear-gradient(
       180deg,
-      hsl(0 0% 6% / 0.98) 0%,
-      hsl(0 0% 5% / 0.95) 100%
+      hsl(220 15% 6% / 0.98) 0%,
+      hsl(220 15% 5% / 0.95) 100%
     );
-    border-bottom: 1px solid hsl(0 0% 100% / 0.06);
-    box-shadow: 0 1px 12px -2px hsl(0 0% 0% / 0.4);
+    border-bottom: 1px solid hsl(265 85% 65% / 0.1);
+    box-shadow: 0 1px 12px -2px hsl(265 85% 30% / 0.2);
   }
 
   /* Premium input area */
@@ -207,11 +207,11 @@
   .dark .glass-input-area {
     background: linear-gradient(
       0deg,
-      hsl(0 0% 4%) 0%,
-      hsl(0 0% 5% / 0.98) 100%
+      hsl(220 15% 5%) 0%,
+      hsl(220 15% 6% / 0.98) 100%
     );
-    border-top: 1px solid hsl(0 0% 100% / 0.05);
-    box-shadow: 0 -4px 32px -8px hsl(0 0% 0% / 0.4);
+    border-top: 1px solid hsl(265 85% 65% / 0.08);
+    box-shadow: 0 -4px 32px -8px hsl(265 85% 30% / 0.2);
   }
 
   /* Glow effects */

@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 import { getModelById } from '@/lib/models';
 import { ModelSelector } from '@/components/ModelSelector';
 import { MessageExport } from './MessageExport';
+import { MarkdownRenderer } from './MarkdownRenderer';
 import { format } from 'date-fns';
 
 interface ChatMessageProps {
@@ -99,12 +100,18 @@ export const ChatMessage = memo(({
               : 'glass-glossy-sm text-foreground rounded-bl-md'
           )}
         >
-          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
-            {content}
-            {isStreaming && (
-              <span className="inline-block w-2 h-4 bg-current animate-typing ml-1" />
-            )}
-          </p>
+          {role === 'assistant' ? (
+            <div className="text-sm leading-relaxed">
+              <MarkdownRenderer content={content} />
+              {isStreaming && (
+                <span className="inline-block w-1.5 h-4 bg-primary animate-typing ml-0.5 rounded-sm" />
+              )}
+            </div>
+          ) : (
+            <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
+              {content}
+            </p>
+          )}
         </div>
 
         {/* Actions */}

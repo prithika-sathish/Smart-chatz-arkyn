@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
@@ -33,6 +33,46 @@ export const useFolders = () => {
       setFolders(data || []);
     }
     setLoading(false);
+  }, [user]);
+
+  // Realtime subscription for instant folder updates
+  useEffect(() => {
+    if (!user) return;
+
+    const channel = supabase
+      .channel('folders-realtime')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'folders',
+          filter: `user_id=eq.${user.id}`,
+        },
+        (payload) => {
+          if (payload.eventType === 'INSERT') {
+            const newFolder = payload.new as Folder;
+            setFolders(prev => {
+              // Avoid duplicates
+              if (prev.some(f => f.id === newFolder.id)) return prev;
+              return [newFolder, ...prev];
+            });
+          } else if (payload.eventType === 'UPDATE') {
+            const updatedFolder = payload.new as Folder;
+            setFolders(prev => prev.map(f => 
+              f.id === updatedFolder.id ? updatedFolder : f
+            ));
+          } else if (payload.eventType === 'DELETE') {
+            const deletedFolder = payload.old as { id: string };
+            setFolders(prev => prev.filter(f => f.id !== deletedFolder.id));
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, [user]);
 
   const createFolder = async (name: string, description?: string) => {

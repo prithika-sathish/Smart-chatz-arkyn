@@ -35,6 +35,7 @@ export default function FolderView() {
   const navigate = useNavigate();
   const { chats, loading, loadChats, createChat, updateChat, deleteChat, searchChats } = useChats(folderId!);
   const { documents, loading: docsLoading, uploading, uploadProgress, loadDocuments, uploadDocument, deleteDocument } = useDocuments(folderId!);
+  const [folderName, setFolderName] = useState<string>('');
 
   // Processing stage helpers
   const getStageInfo = (stage?: string | null) => {
@@ -48,6 +49,20 @@ export default function FolderView() {
   const [searchQuery, setSearchQuery] = useState('');
   const [editingChat, setEditingChat] = useState<{ id: string; title: string } | null>(null);
   const [reprocessingId, setReprocessingId] = useState<string | null>(null);
+
+  // Fetch folder name
+  useEffect(() => {
+    const fetchFolderName = async () => {
+      if (!folderId) return;
+      const { data } = await supabase
+        .from('folders')
+        .select('name')
+        .eq('id', folderId)
+        .single();
+      if (data) setFolderName(data.name);
+    };
+    fetchFolderName();
+  }, [folderId]);
 
   useEffect(() => { loadChats(); loadDocuments(); }, [loadChats, loadDocuments]);
 
@@ -97,12 +112,22 @@ export default function FolderView() {
   }, [searchChats]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) await uploadDocument(file);
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    
+    // Limit to 10 files
+    const filesToUpload = Array.from(files).slice(0, 10);
+    for (const file of filesToUpload) {
+      await uploadDocument(file);
+    }
+    // Reset input so the same files can be selected again
+    e.target.value = '';
   };
 
   const handleFilesDropped = async (files: File[]) => {
-    for (const file of files) {
+    // Limit to 10 files
+    const filesToUpload = files.slice(0, 10);
+    for (const file of filesToUpload) {
       await uploadDocument(file);
     }
   };
@@ -125,7 +150,7 @@ export default function FolderView() {
               <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-primary/10">
                 <Sparkles className="w-5 h-5 text-primary" />
               </div>
-              <h1 className="text-xl font-bold tracking-tight">Folder</h1>
+              <h1 className="text-xl font-bold tracking-tight">{folderName || 'Folder'}</h1>
             </div>
           </div>
           <UserMenu />
@@ -261,7 +286,8 @@ export default function FolderView() {
                 <input
                   type="file"
                   className="hidden"
-                  accept=".pdf,.docx,.txt"
+                  accept=".pdf,.docx,.txt,.doc,.md"
+                  multiple
                   onChange={handleFileUpload}
                   disabled={uploading}
                 />

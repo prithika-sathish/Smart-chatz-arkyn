@@ -6,6 +6,7 @@ import { getModelById } from '@/lib/models';
 import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
 import { MessageExport } from './MessageExport';
+import { MarkdownRenderer } from './MarkdownRenderer';
 
 interface ResponsePane {
   id: string;
@@ -80,13 +81,13 @@ export const SplitResponse = ({
               </div>
 
               {/* Content */}
-              <div className="flex-1 p-3">
-                <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
-                  {response.content}
+              <div className="flex-1 p-3 overflow-y-auto max-h-[400px] scrollbar-thin">
+                <div className="text-sm leading-relaxed">
+                  <MarkdownRenderer content={response.content} />
                   {response.isStreaming && (
-                    <span className="inline-block w-2 h-4 bg-current animate-typing ml-1" />
+                    <span className="inline-block w-1.5 h-4 bg-primary animate-typing ml-0.5 rounded-sm" />
                   )}
-                </p>
+                </div>
               </div>
 
               {/* Actions */}
