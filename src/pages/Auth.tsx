@@ -71,9 +71,9 @@ export default function Auth() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ delay: 0.2 }}
-              className="text-3xl font-bold tracking-tight"
+            className="text-3xl font-bold tracking-tight bg-gradient-to-r from-primary via-primary/80 to-primary bg-clip-text"
             >
-              AI Chat
+              OnlyChatz
             </motion.h1>
             <motion.p
               initial={{ opacity: 0 }}

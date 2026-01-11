@@ -57,6 +57,26 @@ async function extractTextFromPdfFast(fileData: Blob): Promise<string | null> {
   }
 }
 
+// Extract text from DOCX using mammoth
+async function extractTextFromDocx(fileData: Blob): Promise<string | null> {
+  try {
+    const mammoth = await import("https://esm.sh/mammoth@1.8.0");
+    const buffer = await fileData.arrayBuffer();
+    const result = await mammoth.extractRawText({ arrayBuffer: buffer });
+    
+    const text = result.value?.trim() || '';
+    
+    if (text.length > 50) {
+      console.log('[Worker] mammoth extracted', text.length, 'chars from DOCX');
+      return text;
+    }
+    return null;
+  } catch (error) {
+    console.error('[Worker] mammoth DOCX extraction failed:', error);
+    return null;
+  }
+}
+
 // Extract text using OpenAI Responses API with proper PDF handling
 async function extractTextWithOpenAI(fileData: Blob, fileName: string): Promise<string> {
   if (!OPENAI_API_KEY) {
@@ -220,6 +240,18 @@ async function processFolderDocument(
       extractedText = await extractTextWithOpenAI(fileData, doc.name);
       extractionMethod = 'openai';
     }
+  } else if (fileExt === 'docx' || fileExt === 'vnd.openxmlformats-officedocument.wordprocessingml.document') {
+    // Handle DOCX files with mammoth
+    console.log('[Worker] Attempting mammoth DOCX extraction...');
+    extractedText = await extractTextFromDocx(fileData) || '';
+    extractionMethod = 'mammoth';
+    
+    // Fall back to OpenAI if mammoth fails
+    if (extractedText.length < 50) {
+      console.log('[Worker] mammoth insufficient, falling back to OpenAI...');
+      extractedText = await extractTextWithOpenAI(fileData, doc.name);
+      extractionMethod = 'openai';
+    }
   } else {
     // Use OpenAI for other formats
     console.log('[Worker] Using OpenAI for non-PDF format:', fileExt);
@@ -360,6 +392,18 @@ async function processChatDocument(
     // Fall back to OpenAI if needed
     if (extractedText.length < 100) {
       console.log('[Worker] unpdf insufficient, falling back to OpenAI...');
+      extractedText = await extractTextWithOpenAI(fileData, doc.name);
+      extractionMethod = 'openai';
+    }
+  } else if (fileExt === 'docx' || fileExt === 'vnd.openxmlformats-officedocument.wordprocessingml.document') {
+    // Handle DOCX files with mammoth
+    console.log('[Worker] Attempting mammoth DOCX extraction...');
+    extractedText = await extractTextFromDocx(fileData) || '';
+    extractionMethod = 'mammoth';
+    
+    // Fall back to OpenAI if mammoth fails
+    if (extractedText.length < 50) {
+      console.log('[Worker] mammoth insufficient, falling back to OpenAI...');
       extractedText = await extractTextWithOpenAI(fileData, doc.name);
       extractionMethod = 'openai';
     }
