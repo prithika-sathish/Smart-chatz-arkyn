@@ -111,25 +111,53 @@ const parseIntoSections = (content: string): ParsedSection[] => {
 const extractTitleFromContent = (content: string, modelName?: string): string => {
   const lowered = content.toLowerCase();
   
-  // Check for common content types
+  // 1. First, try to extract specific domain terms/acronyms (highest priority)
+  const domainPatterns = [
+    { pattern: /\b(ARO|AI Recommendation Optimization)\b/i, title: 'ARO Analysis' },
+    { pattern: /\b(SEO|Search Engine Optimization)\b/i, title: 'SEO Analysis' },
+    { pattern: /\b(ROI|Return on Investment)\b/i, title: 'ROI Analysis' },
+    { pattern: /\bpatent\s+(research|analysis|search)\b/i, title: 'Patent Research' },
+    { pattern: /\bmarket\s+(research|analysis)\b/i, title: 'Market Analysis' },
+    { pattern: /\bcompetitor\s+(analysis|research)\b/i, title: 'Competitor Analysis' },
+  ];
+  
+  for (const { pattern, title } of domainPatterns) {
+    if (pattern.test(content)) return title;
+  }
+  
+  // 2. Check for very specific content types (poetry, etc.)
   if (/haiku|5-7-5|syllable/i.test(content) && content.length < 500) return 'Haiku';
   if (/limerick|there once was/i.test(content) && content.length < 800) return 'Limerick';
   if (/sonnet|fourteen lines/i.test(lowered)) return 'Sonnet';
-  if (/poem|verse|stanza|rhyme/i.test(lowered)) return 'Poem';
-  if (/analysis|analyze|breakdown|assessment/i.test(lowered)) return 'Analysis';
-  if (/summary|summarize|overview/i.test(lowered)) return 'Summary';
+  if (/poem|verse|stanza|rhyme/i.test(lowered) && content.length < 1500) return 'Poem';
+  
+  // 3. Try to extract first numbered section title (e.g., "1. Patent Strategy")
+  const numberedTitle = content.match(/^1\.\s+\*?\*?([^*\n:]{5,40})/m);
+  if (numberedTitle) {
+    const extracted = numberedTitle[1].replace(/\*\*/g, '').trim();
+    if (extracted.length > 5 && !/^(introduction|overview|summary|background)$/i.test(extracted)) {
+      return extracted;
+    }
+  }
+  
+  // 4. Try to extract markdown heading with meaningful content
+  const headingMatch = content.match(/^#{1,3}\s+([A-Z][^.\n#]{5,40})$/m);
+  if (headingMatch) {
+    const heading = headingMatch[1].replace(/[*]/g, '').trim();
+    if (heading.length > 5 && !/^(introduction|overview|summary|background)$/i.test(heading)) {
+      return heading;
+    }
+  }
+  
+  // 5. Check for content type patterns (lower priority than domain terms)
   if (/code|function|programming|javascript|python|typescript/i.test(lowered)) return 'Code Response';
   if (/recipe|ingredients|cook|bake/i.test(lowered)) return 'Recipe';
-  if (/list|steps|guide|how to|tutorial/i.test(lowered)) return 'Guide';
   if (/comparison|compare|versus|vs\b/i.test(lowered)) return 'Comparison';
-  if (/explanation|explain|what is|definition/i.test(lowered)) return 'Explanation';
   if (/search|found|results|sources|citations/i.test(lowered)) return 'Research';
+  if (/analysis|analyze|breakdown|assessment/i.test(lowered)) return 'Analysis';
+  if (/summary|summarize/i.test(lowered)) return 'Summary';
   
-  // Try to extract first heading or section title
-  const headingMatch = content.match(/^(?:#{1,3}\s+)?([A-Z][^.\n]{5,40})$/m);
-  if (headingMatch) return headingMatch[1].replace(/[*#]/g, '').trim();
-  
-  // Default to model name + Response
+  // 6. Default to model name + Response (avoid generic terms like "Guide", "Explanation")
   return modelName ? `${modelName} Response` : 'AI Response';
 };
 

@@ -29,55 +29,61 @@ export const useAllChats = () => {
   const [searchQuery, setSearchQuery] = useState('');
 
   const loadAll = useCallback(async () => {
-    if (!user) return;
+    if (!user) {
+      setLoading(false);
+      return;
+    }
     
     setLoading(true);
     
-    // Load folders
-    const { data: folders, error: foldersError } = await supabase
-      .from('folders')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('updated_at', { ascending: false });
+    try {
+      // Load folders
+      const { data: folders, error: foldersError } = await supabase
+        .from('folders')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('updated_at', { ascending: false });
 
-    if (foldersError) {
-      console.error('Error loading folders:', foldersError);
+      if (foldersError) {
+        console.error('Error loading folders:', foldersError);
+        return;
+      }
+
+      // Load all chats
+      const { data: chats, error: chatsError } = await supabase
+        .from('chats')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('updated_at', { ascending: false });
+
+      if (chatsError) {
+        console.error('Error loading chats:', chatsError);
+        return;
+      }
+
+      // Build folder map
+      const folderMap = new Map(folders?.map(f => [f.id, f.name]) || []);
+      
+      // Map chats with folder names
+      const chatsWithFolders: ChatWithFolder[] = (chats || []).map(chat => ({
+        ...chat,
+        folder_name: folderMap.get(chat.folder_id) || 'Unknown',
+      }));
+
+      setAllChats(chatsWithFolders);
+
+      // Group chats by folder
+      const foldersWithChats: FolderWithChats[] = (folders || []).map(folder => ({
+        ...folder,
+        chats: chatsWithFolders.filter(c => c.folder_id === folder.id),
+      }));
+
+      setFoldersWithChats(foldersWithChats);
+    } catch (error) {
+      console.error('Error in loadAll:', error);
+    } finally {
       setLoading(false);
-      return;
     }
-
-    // Load all chats
-    const { data: chats, error: chatsError } = await supabase
-      .from('chats')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('updated_at', { ascending: false });
-
-    if (chatsError) {
-      console.error('Error loading chats:', chatsError);
-      setLoading(false);
-      return;
-    }
-
-    // Build folder map
-    const folderMap = new Map(folders?.map(f => [f.id, f.name]) || []);
-    
-    // Map chats with folder names
-    const chatsWithFolders: ChatWithFolder[] = (chats || []).map(chat => ({
-      ...chat,
-      folder_name: folderMap.get(chat.folder_id) || 'Unknown',
-    }));
-
-    setAllChats(chatsWithFolders);
-
-    // Group chats by folder
-    const foldersWithChats: FolderWithChats[] = (folders || []).map(folder => ({
-      ...folder,
-      chats: chatsWithFolders.filter(c => c.folder_id === folder.id),
-    }));
-
-    setFoldersWithChats(foldersWithChats);
-    setLoading(false);
   }, [user]);
 
   // Realtime subscription for chats
