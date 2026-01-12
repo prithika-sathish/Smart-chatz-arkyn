@@ -141,6 +141,8 @@ async function fetchDocumentContext(
   const keywords = userQuery ? extractKeywords(userQuery) : [];
   console.log('Search keywords:', keywords);
 
+  console.log('[fetchDocumentContext] Params:', { folderId, chatId, userId: userId?.slice(0, 8) + '...' });
+
   if (folderId) {
     let folderChunks: any[] = [];
     
@@ -781,7 +783,14 @@ DO NOT format text. Just write naturally.`;
     }
 
     if (documentContext) {
-      systemPrompt += `\n\nYou have access to the following document context. Use this information to answer questions when relevant:\n\n${documentContext}`;
+      systemPrompt += `\n\n=== UPLOADED DOCUMENTS ===
+You HAVE ACCESS to the user's uploaded documents. The content has been extracted and is provided below.
+When the user asks about their documents, uploaded files, PDFs, DOCXs, or any file content, you CAN and SHOULD reference this content directly.
+DO NOT say "I can't access documents" or "I don't have access to files" - you have the extracted content right here.
+
+${documentContext}
+
+IMPORTANT: Use this document content to answer the user's questions about their files. Quote relevant sections when helpful.`;
     }
 
     // For multi-model, potentially modify the user message to be task-specific
