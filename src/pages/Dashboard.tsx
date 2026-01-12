@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { UserMenu } from '@/components/UserMenu';
 import { SidebarTrigger } from '@/components/ui/sidebar';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { format } from 'date-fns';
 
 const containerVariants = {
@@ -35,6 +36,13 @@ export default function Dashboard() {
   const [newFolderName, setNewFolderName] = useState('');
   const [editingFolder, setEditingFolder] = useState<{ id: string; name: string } | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [deletingFolder, setDeletingFolder] = useState<{ id: string; name: string } | null>(null);
+
+  const handleDeleteFolder = async () => {
+    if (!deletingFolder) return;
+    await deleteFolder(deletingFolder.id);
+    setDeletingFolder(null);
+  };
 
   useEffect(() => { loadFolders(); }, [loadFolders]);
 
@@ -157,7 +165,10 @@ export default function Dashboard() {
                       </DropdownMenuItem>
                       <DropdownMenuItem
                         className="text-destructive focus:text-destructive"
-                        onClick={(e) => { e.stopPropagation(); deleteFolder(folder.id); }}
+                        onClick={(e) => { 
+                          e.stopPropagation(); 
+                          setDeletingFolder({ id: folder.id, name: folder.name }); 
+                        }}
                       >
                         <Trash2 className="h-4 w-4 mr-2" /> Delete
                       </DropdownMenuItem>
@@ -186,10 +197,20 @@ export default function Dashboard() {
                 onKeyDown={(e) => e.key === 'Enter' && handleUpdate()}
                 className="h-12"
               />
-              <Button onClick={handleUpdate} className="w-full h-11">Save</Button>
+            <Button onClick={handleUpdate} className="w-full h-11">Save</Button>
             </div>
           </DialogContent>
         </Dialog>
+
+        {/* Delete Confirmation Dialog */}
+        <ConfirmDialog
+          open={!!deletingFolder}
+          onOpenChange={() => setDeletingFolder(null)}
+          title="Delete Folder?"
+          description={`This will permanently delete "${deletingFolder?.name}" and all chats and documents inside. This action cannot be undone.`}
+          variant="destructive"
+          onConfirm={handleDeleteFolder}
+        />
       </main>
     </div>
   );
