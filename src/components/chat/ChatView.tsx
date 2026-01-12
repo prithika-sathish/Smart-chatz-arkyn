@@ -7,6 +7,7 @@ import { ChatMessage } from './ChatMessage';
 import { ChatInput } from './ChatInput';
 import { ChatDocumentsList } from './ChatDocumentsList';
 import { SplitResponse } from './SplitResponse';
+import { EmptyState } from './EmptyState';
 import { DropZone } from '@/components/DropZone';
 import { useChat, Message } from '@/hooks/useChat';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -32,6 +33,7 @@ export const ChatView = () => {
   const [selectedModels, setSelectedModels] = useState<string[]>([DEFAULT_MODEL]);
   const [chatDocs, setChatDocs] = useState<ChatDocument[]>([]);
   const [isUploading, setIsUploading] = useState(false);
+  const [suggestedPrompt, setSuggestedPrompt] = useState<string | null>(null);
   const { user } = useAuth();
 
   const {
@@ -258,20 +260,7 @@ export const ChatView = () => {
             )}
 
             {messages.length === 0 && !isLoading && (
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.2 }}
-                className="flex flex-col items-center justify-center h-64 text-center"
-              >
-                <div className="flex items-center justify-center w-16 h-16 rounded-2xl bg-primary/10 mb-4">
-                  <Sparkles className="w-8 h-8 text-primary" />
-                </div>
-                <h2 className="text-xl font-semibold mb-2">Start a conversation</h2>
-                <p className="text-muted-foreground max-w-sm">
-                  Select models below and type a message. Enable multiple models for side-by-side comparison.
-                </p>
-              </motion.div>
+              <EmptyState onPromptSelect={(prompt) => setSuggestedPrompt(prompt)} />
             )}
 
             {/* Render message groups */}
@@ -353,6 +342,8 @@ export const ChatView = () => {
           selectedModels={selectedModels}
           onModelsChange={setSelectedModels}
           isUploading={isUploading}
+          suggestedPrompt={suggestedPrompt}
+          onSuggestedPromptUsed={() => setSuggestedPrompt(null)}
         />
       </div>
     </DropZone>
