@@ -80,9 +80,10 @@ function parseModelTasks(userMessage: string, models: string[]): Map<string, str
   
   // Enhanced pattern for natural language:
   // Matches: "@gpt write X", "gpt: do X", "grok tell me X", "perplexity, check Y"
+  // Also handles: "hey grok", casual commas, periods between tasks
   // Uses lookahead to find task boundaries (next model mention or end of string)
   const pattern = new RegExp(
-    `(?:^|[,;.]\\s*|\\s+)@?(${allAliases})\\s*[,:]?\\s+(.+?)(?=(?:[,;.]\\s*|\\s+)@?(?:${allAliases})\\s|$)`,
+    `(?:^|[,;.]\\s*|\\s+)(?:hey\\s+)?@?(${allAliases})\\s*[,:.]?\\s+(.+?)(?=(?:[,;.]\\s*|\\s+)(?:hey\\s+)?@?(?:${allAliases})\\s|$)`,
     'gi'
   );
   
