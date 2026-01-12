@@ -331,6 +331,19 @@ export const useChat = (chatId: string, folderId: string) => {
     const userMessage = messages[userMessageIndex];
     const previousMessages = messages.slice(0, userMessageIndex);
 
+    // Find ALL sibling assistant responses that share this parent user message
+    // This is critical for proper task routing during regeneration
+    const siblingResponses = messages.filter(m => 
+      m.role === 'assistant' && m.parent_message_id === userMessage.id
+    );
+    
+    // Get all models that were part of this multi-model request
+    const allModelsInRequest = siblingResponses
+      .map(m => m.model)
+      .filter((m): m is string => !!m);
+    
+    console.log('[regenerate] Sibling models found:', allModelsInRequest);
+
     // Remove the old assistant message from UI and DB
     setMessages(prev => prev.filter(m => m.id !== messageId));
     await supabase.from('messages').delete().eq('id', messageId);
@@ -349,12 +362,14 @@ export const useChat = (chatId: string, folderId: string) => {
       parent_message_id: userMessage.id,
     }]);
 
+    // Pass allModelsInRequest so backend can properly parse task routing
     await streamResponse(
       userMessage,
       model,
       assistantId,
       previousMessages,
-      userMessage.id
+      userMessage.id,
+      allModelsInRequest.length > 1 ? allModelsInRequest : undefined
     );
 
     setIsLoading(false);

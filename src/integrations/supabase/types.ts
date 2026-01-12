@@ -201,72 +201,6 @@ export type Database = {
           },
         ]
       }
-      document_jobs: {
-        Row: {
-          attempts: number | null
-          chat_document_id: string | null
-          created_at: string | null
-          document_id: string | null
-          id: string
-          last_error: string | null
-          max_attempts: number | null
-          next_run_at: string | null
-          processing_completed_at: string | null
-          processing_started_at: string | null
-          scope: string
-          status: string
-          updated_at: string | null
-          user_id: string
-        }
-        Insert: {
-          attempts?: number | null
-          chat_document_id?: string | null
-          created_at?: string | null
-          document_id?: string | null
-          id?: string
-          last_error?: string | null
-          max_attempts?: number | null
-          next_run_at?: string | null
-          processing_completed_at?: string | null
-          processing_started_at?: string | null
-          scope: string
-          status?: string
-          updated_at?: string | null
-          user_id: string
-        }
-        Update: {
-          attempts?: number | null
-          chat_document_id?: string | null
-          created_at?: string | null
-          document_id?: string | null
-          id?: string
-          last_error?: string | null
-          max_attempts?: number | null
-          next_run_at?: string | null
-          processing_completed_at?: string | null
-          processing_started_at?: string | null
-          scope?: string
-          status?: string
-          updated_at?: string | null
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "document_jobs_chat_document_id_fkey"
-            columns: ["chat_document_id"]
-            isOneToOne: false
-            referencedRelation: "chat_documents"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "document_jobs_document_id_fkey"
-            columns: ["document_id"]
-            isOneToOne: false
-            referencedRelation: "documents"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       documents: {
         Row: {
           content_hash: string | null
@@ -403,57 +337,6 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
-      }
-      processing_logs: {
-        Row: {
-          chunk_count: number | null
-          created_at: string | null
-          document_id: string | null
-          duration_ms: number | null
-          error_message: string | null
-          event_type: string
-          extraction_method: string | null
-          id: string
-          job_id: string | null
-          metadata: Json | null
-          model: string | null
-          provider: string | null
-          tokens_used: number | null
-          user_id: string
-        }
-        Insert: {
-          chunk_count?: number | null
-          created_at?: string | null
-          document_id?: string | null
-          duration_ms?: number | null
-          error_message?: string | null
-          event_type: string
-          extraction_method?: string | null
-          id?: string
-          job_id?: string | null
-          metadata?: Json | null
-          model?: string | null
-          provider?: string | null
-          tokens_used?: number | null
-          user_id: string
-        }
-        Update: {
-          chunk_count?: number | null
-          created_at?: string | null
-          document_id?: string | null
-          duration_ms?: number | null
-          error_message?: string | null
-          event_type?: string
-          extraction_method?: string | null
-          id?: string
-          job_id?: string | null
-          metadata?: Json | null
-          model?: string | null
-          provider?: string | null
-          tokens_used?: number | null
-          user_id?: string
-        }
-        Relationships: []
       }
       profiles: {
         Row: {
