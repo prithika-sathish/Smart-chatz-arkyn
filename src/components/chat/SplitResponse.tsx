@@ -31,8 +31,9 @@ export const SplitResponse = ({
   const [syncScroll, setSyncScroll] = useState(true);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const scrollRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const isScrollingSelf = useRef(false);
+  const scrollLockRef = useRef(false);
   const scrollTimeoutRef = useRef<number | null>(null);
+  const lastScrollSourceRef = useRef<number | null>(null);
 
   // Cleanup timeout on unmount
   useEffect(() => {
@@ -49,9 +50,10 @@ export const SplitResponse = ({
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  // Fixed scroll sync with proper debouncing to prevent feedback loops
+  // Robust scroll sync with lock mechanism to prevent feedback loops
   const handleScroll = useCallback((sourceIndex: number) => {
-    if (!syncScroll || isScrollingSelf.current) return;
+    // If sync is off or we're in a programmatic scroll, ignore
+    if (!syncScroll || scrollLockRef.current) return;
     
     const source = scrollRefs.current[sourceIndex];
     if (!source) return;
@@ -61,27 +63,30 @@ export const SplitResponse = ({
     
     const percentage = source.scrollTop / maxScroll;
     
-    // Set flag and use timeout-based lock instead of requestAnimationFrame
-    isScrollingSelf.current = true;
+    // Lock scrolling to prevent feedback
+    scrollLockRef.current = true;
+    lastScrollSourceRef.current = sourceIndex;
     
     // Clear any existing timeout
     if (scrollTimeoutRef.current) {
       clearTimeout(scrollTimeoutRef.current);
     }
     
+    // Apply scroll to other panes synchronously
     scrollRefs.current.forEach((target, i) => {
       if (i !== sourceIndex && target) {
         const targetMaxScroll = target.scrollHeight - target.clientHeight;
         if (targetMaxScroll > 0) {
-          target.scrollTop = percentage * targetMaxScroll;
+          target.scrollTop = Math.round(percentage * targetMaxScroll);
         }
       }
     });
     
-    // Use a longer timeout to prevent feedback loops
+    // Longer unlock delay (200ms) to ensure all scroll events have settled
     scrollTimeoutRef.current = window.setTimeout(() => {
-      isScrollingSelf.current = false;
-    }, 100);
+      scrollLockRef.current = false;
+      lastScrollSourceRef.current = null;
+    }, 200);
   }, [syncScroll]);
 
   const toggleExpand = (id: string) => {

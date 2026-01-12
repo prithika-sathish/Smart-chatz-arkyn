@@ -107,6 +107,32 @@ const parseIntoSections = (content: string): ParsedSection[] => {
   return sections;
 };
 
+// Extract meaningful title from content
+const extractTitleFromContent = (content: string, modelName?: string): string => {
+  const lowered = content.toLowerCase();
+  
+  // Check for common content types
+  if (/haiku|5-7-5|syllable/i.test(content) && content.length < 500) return 'Haiku';
+  if (/limerick|there once was/i.test(content) && content.length < 800) return 'Limerick';
+  if (/sonnet|fourteen lines/i.test(lowered)) return 'Sonnet';
+  if (/poem|verse|stanza|rhyme/i.test(lowered)) return 'Poem';
+  if (/analysis|analyze|breakdown|assessment/i.test(lowered)) return 'Analysis';
+  if (/summary|summarize|overview/i.test(lowered)) return 'Summary';
+  if (/code|function|programming|javascript|python|typescript/i.test(lowered)) return 'Code Response';
+  if (/recipe|ingredients|cook|bake/i.test(lowered)) return 'Recipe';
+  if (/list|steps|guide|how to|tutorial/i.test(lowered)) return 'Guide';
+  if (/comparison|compare|versus|vs\b/i.test(lowered)) return 'Comparison';
+  if (/explanation|explain|what is|definition/i.test(lowered)) return 'Explanation';
+  if (/search|found|results|sources|citations/i.test(lowered)) return 'Research';
+  
+  // Try to extract first heading or section title
+  const headingMatch = content.match(/^(?:#{1,3}\s+)?([A-Z][^.\n]{5,40})$/m);
+  if (headingMatch) return headingMatch[1].replace(/[*#]/g, '').trim();
+  
+  // Default to model name + Response
+  return modelName ? `${modelName} Response` : 'AI Response';
+};
+
 export const MessageExport = ({ role, content, model, createdAt, className }: MessageExportProps) => {
   const [isExporting, setIsExporting] = useState(false);
   const modelInfo = model ? getModelById(model) : null;
@@ -117,8 +143,8 @@ export const MessageExport = ({ role, content, model, createdAt, className }: Me
     setIsExporting(true);
     try {
       const isAssistant = role === 'assistant';
-      const sectionTitle = isAssistant ? 'AI Analysis' : 'Query';
       const processedContent = isAssistant ? cleanContent(content, true) : cleanContent(content);
+      const sectionTitle = isAssistant ? extractTitleFromContent(processedContent, modelInfo?.name) : 'Query';
       const sections = parseIntoSections(processedContent);
 
       const children: Paragraph[] = [
@@ -330,8 +356,8 @@ export const MessageExport = ({ role, content, model, createdAt, className }: Me
       const maxWidth = pageWidth - margin * 2;
       
       const isAssistant = role === 'assistant';
-      const sectionTitle = isAssistant ? 'AI ANALYSIS' : 'QUERY';
       const processedContent = isAssistant ? cleanContent(content, true) : cleanContent(content);
+      const sectionTitle = isAssistant ? extractTitleFromContent(processedContent, modelInfo?.name).toUpperCase() : 'QUERY';
       const sections = parseIntoSections(processedContent);
 
       let y = margin;
