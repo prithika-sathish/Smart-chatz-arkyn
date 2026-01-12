@@ -13,6 +13,8 @@ interface ChatInputProps {
   selectedModels: string[];
   onModelsChange: (models: string[]) => void;
   isUploading?: boolean;
+  suggestedPrompt?: string | null;
+  onSuggestedPromptUsed?: () => void;
 }
 
 export const ChatInput = ({
@@ -23,11 +25,22 @@ export const ChatInput = ({
   selectedModels,
   onModelsChange,
   isUploading = false,
+  suggestedPrompt,
+  onSuggestedPromptUsed,
 }: ChatInputProps) => {
   const [content, setContent] = useState('');
   const [attachedFiles, setAttachedFiles] = useState<File[]>([]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Handle suggested prompt from empty state
+  useEffect(() => {
+    if (suggestedPrompt) {
+      setContent(suggestedPrompt);
+      onSuggestedPromptUsed?.();
+      textareaRef.current?.focus();
+    }
+  }, [suggestedPrompt, onSuggestedPromptUsed]);
 
   useEffect(() => {
     if (textareaRef.current) {
