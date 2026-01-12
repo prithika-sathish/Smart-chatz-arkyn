@@ -50,54 +50,69 @@ function extractKeywords(text: string): string[] {
 }
 
 // Parse user prompt to extract model-specific tasks
-// Supports patterns like: "GPT: do X, Grok: do Y" or "@gpt X @grok Y"
+// Supports patterns like: "@gpt do X @grok do Y", "GPT: X, Grok: Y", "grok tell me X, perplexity check Y"
 function parseModelTasks(userMessage: string, models: string[]): Map<string, string> {
   const modelTasks = new Map<string, string>();
   
-  // Model name mapping for detection
-  const modelPatterns: Record<string, RegExp> = {
-    'gpt-4o': /(?:gpt|chatgpt|openai)/i,
-    'gpt-4o-mini': /(?:gpt|chatgpt|openai)/i,
-    'gemini-2.0-flash': /(?:gemini|google)/i,
-    'gemini-1.5-pro': /(?:gemini|google)/i,
-    'grok-3': /(?:grok|xai)/i,
-    'grok-3-mini': /(?:grok|xai)/i,
-    'sonar': /(?:sonar|perplexity)/i,
-    'sonar-pro': /(?:sonar|perplexity)/i,
+  // Model aliases to actual model names
+  const modelAliases: Record<string, string[]> = {
+    'gpt-4o': ['gpt', 'chatgpt', 'openai'],
+    'gpt-4o-mini': ['gpt', 'chatgpt', 'openai'],
+    'gemini-2.0-flash': ['gemini', 'google'],
+    'gemini-1.5-pro': ['gemini', 'google'],
+    'grok-3': ['grok', 'xai'],
+    'grok-3-mini': ['grok', 'xai'],
+    'sonar': ['sonar', 'perplexity'],
+    'sonar-pro': ['sonar', 'perplexity'],
   };
-
-  // Try to detect patterns like "@gpt do this @grok do that" or "GPT: task1, Grok: task2"
-  // Pattern 1: @model or model: format
-  const mentionPattern = /(?:@|^|\s)(gpt|chatgpt|openai|gemini|google|grok|xai|sonar|perplexity)\s*:?\s*([^@]+?)(?=@|\s*(?:gpt|chatgpt|openai|gemini|google|grok|xai|sonar|perplexity)\s*:|$)/gi;
   
-  const matches = [...userMessage.matchAll(mentionPattern)];
-  
-  if (matches.length > 0) {
-    console.log('[chat] Found model-specific tasks:', matches.map(m => ({ model: m[1], task: m[2]?.trim() })));
-    
-    for (const match of matches) {
-      const mentionedModel = match[1].toLowerCase();
-      const task = match[2]?.trim();
-      
-      if (!task) continue;
-      
-      // Find which actual model this mention maps to
-      for (const model of models) {
-        const pattern = modelPatterns[model];
-        if (pattern && pattern.test(mentionedModel)) {
-          modelTasks.set(model, task);
-          break;
-        }
-      }
+  // Build reverse lookup: alias -> model (only for models in the current request)
+  const aliasToModel: Record<string, string> = {};
+  for (const model of models) {
+    const aliases = modelAliases[model] || [];
+    for (const alias of aliases) {
+      aliasToModel[alias.toLowerCase()] = model;
     }
   }
   
-  // If we found specific tasks, return them
+  // All known model aliases for pattern matching
+  const allAliases = 'gpt|chatgpt|openai|gemini|google|grok|xai|sonar|perplexity';
+  
+  // Enhanced pattern for natural language:
+  // Matches: "@gpt write X", "gpt: do X", "grok tell me X", "perplexity, check Y"
+  // Uses lookahead to find task boundaries (next model mention or end of string)
+  const pattern = new RegExp(
+    `(?:^|[,;.]\\s*|\\s+)@?(${allAliases})\\s*[,:]?\\s+(.+?)(?=(?:[,;.]\\s*|\\s+)@?(?:${allAliases})\\s|$)`,
+    'gi'
+  );
+  
+  const matches = [...userMessage.matchAll(pattern)];
+  
+  console.log('[parseModelTasks] Input:', userMessage);
+  console.log('[parseModelTasks] Models in request:', models);
+  console.log('[parseModelTasks] Matches found:', matches.length);
+  
+  for (const match of matches) {
+    const alias = match[1].toLowerCase();
+    const task = match[2]?.trim();
+    
+    console.log('[parseModelTasks] Match:', { alias, task });
+    
+    if (!task) continue;
+    
+    const targetModel = aliasToModel[alias];
+    if (targetModel) {
+      modelTasks.set(targetModel, task);
+      console.log('[parseModelTasks] Assigned:', targetModel, '->', task);
+    }
+  }
+  
+  // If we found tasks, mark unmentioned models with a special flag
   if (modelTasks.size > 0) {
-    // Fill in any models that weren't mentioned with the full message
     for (const model of models) {
       if (!modelTasks.has(model)) {
-        modelTasks.set(model, userMessage);
+        // Model wasn't specifically addressed - give it a note
+        modelTasks.set(model, `[NO_SPECIFIC_TASK]`);
       }
     }
     return modelTasks;
@@ -692,8 +707,12 @@ CRITICAL FORMATTING RULES - YOU MUST FOLLOW THESE EXACTLY:
 DO NOT format text. Just write naturally.`;
 
     // If using multiple models and tasks were assigned, add context
-    if (models.length > 1 && specificTask !== latestUserMessage) {
-      systemPrompt += `\n\nIMPORTANT: The user has assigned you a specific task. Focus on this task: "${specificTask}"`;
+    if (models.length > 1) {
+      if (specificTask === '[NO_SPECIFIC_TASK]') {
+        systemPrompt += `\n\nNote: The user addressed other AI models specifically in their message but did not assign you a task. You may provide a brief acknowledgment or stay silent. Do NOT perform tasks meant for other models.`;
+      } else if (specificTask !== latestUserMessage) {
+        systemPrompt += `\n\nIMPORTANT: The user assigned you a SPECIFIC task. Focus ONLY on this task: "${specificTask}"\n\nDo NOT perform any tasks that were assigned to other AI models. Only respond to YOUR specific assignment.`;
+      }
     }
 
     if (documentContext) {
