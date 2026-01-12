@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Plus, MessageSquare, ArrowLeft, Search, MoreVertical, Pencil, Trash2, Upload, FileText, X, Sparkles, Loader2, RefreshCw, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Plus, MessageSquare, Search, MoreVertical, Pencil, Trash2, Upload, FileText, X, Loader2, RefreshCw, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useChats } from '@/hooks/useChats';
 import { useDocuments } from '@/hooks/useDocuments';
 import { useAuth } from '@/contexts/AuthContext';
@@ -13,6 +13,7 @@ import { DropZone } from '@/components/DropZone';
 import { Progress } from '@/components/ui/progress';
 import { UserMenu } from '@/components/UserMenu';
 import { Skeleton } from '@/components/ui/skeleton';
+import { SidebarTrigger } from '@/components/ui/sidebar';
 import { format } from 'date-fns';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
@@ -133,31 +134,19 @@ export default function FolderView() {
   };
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen bg-background flex flex-col">
       {/* Header */}
-      <header className="sticky top-0 z-50 glass border-b">
-        <div className="container mx-auto flex items-center justify-between px-6 py-4">
+      <header className="sticky top-0 z-50 glass-header">
+        <div className="flex items-center justify-between px-4 lg:px-6 py-3">
           <div className="flex items-center gap-3">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => navigate('/')}
-              className="rounded-xl"
-            >
-              <ArrowLeft className="h-5 w-5" />
-            </Button>
-            <div className="flex items-center gap-3">
-              <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-primary/10">
-                <Sparkles className="w-5 h-5 text-primary" />
-              </div>
-              <h1 className="text-xl font-bold tracking-tight">{folderName || 'Folder'}</h1>
-            </div>
+            <SidebarTrigger className="h-9 w-9" />
+            <h1 className="text-lg font-semibold">{folderName || 'Folder'}</h1>
           </div>
           <UserMenu />
         </div>
       </header>
 
-      <main className="container mx-auto px-6 py-8">
+      <main className="flex-1 px-4 lg:px-6 py-6 overflow-y-auto">
         <div className="grid gap-8 lg:grid-cols-3">
           {/* Chats Section */}
           <div className="lg:col-span-2 space-y-6">
