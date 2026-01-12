@@ -95,7 +95,8 @@ export const useChat = (chatId: string, folderId: string) => {
     model: string,
     assistantId: string,
     previousMessages: Message[],
-    parentMessageId?: string
+    parentMessageId?: string,
+    allModels?: string[]
   ) => {
     const controller = new AbortController();
     abortControllersRef.current.set(assistantId, controller);
@@ -113,7 +114,8 @@ export const useChat = (chatId: string, folderId: string) => {
             role: m.role,
             content: m.content,
           })),
-          model,
+          model: allModels || model, // Send all models for task parsing context
+          currentModel: model, // This specific request is for this model
           folderId,
           chatId,
         }),
@@ -288,7 +290,8 @@ export const useChat = (chatId: string, folderId: string) => {
           modelList[index],
           placeholder.id,
           previousMessages,
-          userMsgId
+          userMsgId,
+          modelList // Pass all models for task routing context
         )
       )
     );

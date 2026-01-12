@@ -323,6 +323,55 @@ async function streamGrok(
   return response;
 }
 
+// Sanitize messages for Perplexity API - requires strict user/assistant alternation
+function sanitizeMessagesForPerplexity(messages: Message[]): Message[] {
+  const sanitized: Message[] = [];
+  let lastNonSystemRole: string | null = null;
+  
+  for (const msg of messages) {
+    // System messages can appear at the start
+    if (msg.role === 'system') {
+      // Only allow system messages at the beginning
+      if (sanitized.length === 0 || sanitized.every(m => m.role === 'system')) {
+        sanitized.push({ ...msg });
+        continue;
+      }
+      // Skip system messages that appear after user/assistant messages
+      continue;
+    }
+    
+    // For user/assistant, ensure alternation
+    if (msg.role === lastNonSystemRole) {
+      // Merge consecutive same-role messages
+      const lastIndex = sanitized.length - 1;
+      if (lastIndex >= 0 && sanitized[lastIndex].role === msg.role) {
+        sanitized[lastIndex] = {
+          ...sanitized[lastIndex],
+          content: sanitized[lastIndex].content + '\n\n' + msg.content
+        };
+      }
+    } else {
+      sanitized.push({ ...msg });
+      lastNonSystemRole = msg.role;
+    }
+  }
+  
+  // Perplexity requires the conversation to end with a user message
+  // Remove trailing assistant messages if any
+  while (sanitized.length > 0 && sanitized[sanitized.length - 1].role === 'assistant') {
+    sanitized.pop();
+  }
+  
+  // If we have no user message at the end, something is wrong - just return original
+  if (sanitized.length === 0 || sanitized[sanitized.length - 1].role !== 'user') {
+    console.warn('[Perplexity] Could not sanitize messages to end with user, using original');
+    return messages.filter(m => m.role !== 'system' || messages.indexOf(m) === 0);
+  }
+  
+  console.log('[Perplexity] Sanitized messages:', sanitized.length, 'from original:', messages.length);
+  return sanitized;
+}
+
 async function streamPerplexity(
   messages: Message[],
   model: string,
@@ -332,12 +381,15 @@ async function streamPerplexity(
   console.log('[Perplexity] API key present:', !!apiKey, 'length:', apiKey?.length);
   console.log('[Perplexity] Messages count:', messages.length);
   
+  // Sanitize messages to ensure proper alternation
+  const sanitizedMessages = sanitizeMessagesForPerplexity(messages);
+  
   // Perplexity requires specific model names
   const perplexityModel = model === 'sonar' ? 'sonar' : model === 'sonar-pro' ? 'sonar-pro' : model;
   
   const requestBody = {
     model: perplexityModel,
-    messages,
+    messages: sanitizedMessages,
     stream: true,
   };
   
@@ -558,11 +610,16 @@ serve(async (req) => {
       }
     }
 
-    const { messages, model = 'gpt-4o', folderId, chatId, reuseChunkIds } = await req.json();
-    console.log('[chat] Request received - model:', model, 'chatId:', chatId, 'folderId:', folderId);
+    const { messages, model = 'gpt-4o', folderId, chatId, reuseChunkIds, currentModel } = await req.json();
+    console.log('[chat] Request received - model:', model, 'currentModel:', currentModel, 'chatId:', chatId, 'folderId:', folderId);
 
     // Check multi-model limit
     const models = Array.isArray(model) ? model : [model];
+    
+    // Use currentModel if provided (for multi-model task routing), otherwise use first model
+    const targetModel = currentModel || models[0];
+    console.log('[chat] Target model for this request:', targetModel);
+    
     if (usage && models.length > usage.multi_model_limit) {
       const { data: isAdmin } = await serviceSupabase.rpc('is_admin', { p_user_id: user.id });
       if (!isAdmin) {
@@ -573,8 +630,8 @@ serve(async (req) => {
       }
     }
 
-    const provider = getProviderFromModel(models[0]);
-    console.log('[chat] Provider detected:', provider);
+    const provider = getProviderFromModel(targetModel);
+    console.log('[chat] Provider detected for', targetModel, ':', provider);
 
     let apiKey: string | undefined;
     switch (provider) {
@@ -604,9 +661,11 @@ serve(async (req) => {
 
     // Parse model-specific tasks from the user message
     const modelTasks = parseModelTasks(latestUserMessage, models);
-    const specificTask = modelTasks.get(models[0]) || latestUserMessage;
+    // Get the specific task for the TARGET model (not models[0])
+    const specificTask = modelTasks.get(targetModel) || latestUserMessage;
     
     console.log('[chat] Model tasks parsed:', Object.fromEntries(modelTasks));
+    console.log('[chat] Specific task for', targetModel, ':', specificTask);
 
     const { context: documentContext, chunkIds } = await fetchDocumentContext(
       supabase, 
@@ -662,19 +721,19 @@ DO NOT format text. Just write naturally.`;
     try {
       switch (provider) {
         case 'openai':
-          response = await streamOpenAI(contextMessages, models[0], apiKey);
+          response = await streamOpenAI(contextMessages, targetModel, apiKey);
           break;
         case 'google':
-          response = await streamGemini(contextMessages, models[0], apiKey);
+          response = await streamGemini(contextMessages, targetModel, apiKey);
           break;
         case 'xai':
-          response = await streamGrok(contextMessages, models[0], apiKey);
+          response = await streamGrok(contextMessages, targetModel, apiKey);
           break;
         case 'perplexity':
-          response = await streamPerplexity(contextMessages, models[0], apiKey);
+          response = await streamPerplexity(contextMessages, targetModel, apiKey);
           break;
         default:
-          response = await streamOpenAI(contextMessages, models[0], apiKey);
+          response = await streamOpenAI(contextMessages, targetModel, apiKey);
       }
     } catch (e) {
       console.error('Provider error:', e);
