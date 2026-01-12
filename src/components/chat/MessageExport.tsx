@@ -8,7 +8,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { toast } from 'sonner';
-import { Document, Packer, Paragraph, TextRun, AlignmentType, BorderStyle, PageNumber, Header, Footer, Tab, TabStopType, TabStopPosition } from 'docx';
+import { Document, Packer, Paragraph, TextRun, AlignmentType, BorderStyle, PageNumber, Header, Footer, Tab, TabStopType, TabStopPosition, HeadingLevel } from 'docx';
 import { jsPDF } from 'jspdf';
 import { getModelById } from '@/lib/models';
 import { format } from 'date-fns';
@@ -19,6 +19,12 @@ interface MessageExportProps {
   model?: string;
   createdAt: string;
   className?: string;
+}
+
+interface ParsedSection {
+  number: string | null;
+  title: string;
+  content: string[];
 }
 
 // Clean content and optionally remove AI greeting patterns
@@ -46,6 +52,61 @@ const cleanContent = (text: string, removeGreetings = false): string => {
   return cleaned;
 };
 
+// Parse content into structured sections for professional formatting
+const parseIntoSections = (content: string): ParsedSection[] => {
+  const sections: ParsedSection[] = [];
+  const lines = content.split('\n');
+  let currentSection: ParsedSection | null = null;
+  let introContent: string[] = [];
+  
+  for (const line of lines) {
+    const trimmedLine = line.trim();
+    if (!trimmedLine) continue;
+    
+    // Detect numbered sections: "1. Title", "2. The Problem", etc.
+    const numberedMatch = trimmedLine.match(/^(\d+)\.\s+(.+)/);
+    // Detect markdown headers: "## Title", "### Subtitle"
+    const headerMatch = trimmedLine.match(/^#{1,3}\s+(.+)/);
+    // Detect bold headers: "**Title**" or "**Title:**"
+    const boldHeaderMatch = trimmedLine.match(/^\*\*([^*]+)\*\*:?\s*$/);
+    
+    if (numberedMatch) {
+      if (currentSection) sections.push(currentSection);
+      else if (introContent.length > 0) {
+        sections.push({ number: null, title: 'Overview', content: introContent });
+        introContent = [];
+      }
+      currentSection = {
+        number: numberedMatch[1],
+        title: numberedMatch[2].replace(/\*\*/g, '').replace(/:$/, '').trim(),
+        content: []
+      };
+    } else if (headerMatch || boldHeaderMatch) {
+      if (currentSection) sections.push(currentSection);
+      else if (introContent.length > 0) {
+        sections.push({ number: null, title: 'Overview', content: introContent });
+        introContent = [];
+      }
+      currentSection = {
+        number: null,
+        title: (headerMatch?.[1] || boldHeaderMatch?.[1]).replace(/\*\*/g, '').replace(/:$/, '').trim(),
+        content: []
+      };
+    } else if (currentSection) {
+      currentSection.content.push(trimmedLine);
+    } else {
+      introContent.push(trimmedLine);
+    }
+  }
+  
+  if (currentSection) sections.push(currentSection);
+  else if (introContent.length > 0) {
+    sections.push({ number: null, title: '', content: introContent });
+  }
+  
+  return sections;
+};
+
 export const MessageExport = ({ role, content, model, createdAt, className }: MessageExportProps) => {
   const [isExporting, setIsExporting] = useState(false);
   const modelInfo = model ? getModelById(model) : null;
@@ -58,19 +119,27 @@ export const MessageExport = ({ role, content, model, createdAt, className }: Me
       const isAssistant = role === 'assistant';
       const sectionTitle = isAssistant ? 'AI Analysis' : 'Query';
       const processedContent = isAssistant ? cleanContent(content, true) : cleanContent(content);
+      const sections = parseIntoSections(processedContent);
 
       const children: Paragraph[] = [
-        // Title
+        // Title with decorative styling
         new Paragraph({
           children: [
             new TextRun({
               text: sectionTitle.toUpperCase(),
               bold: true,
-              size: 32,
+              size: 36,
               color: isAssistant ? '2563eb' : '1f2937',
             }),
           ],
           alignment: AlignmentType.LEFT,
+          spacing: { after: 120 },
+        }),
+        // Decorative underline for title
+        new Paragraph({
+          border: {
+            bottom: { color: isAssistant ? '3b82f6' : '6b7280', size: 12, style: BorderStyle.SINGLE, space: 1 },
+          },
           spacing: { after: 200 },
         }),
         // Timestamp
@@ -99,47 +168,72 @@ export const MessageExport = ({ role, content, model, createdAt, className }: Me
                 italics: true,
               }),
             ],
-            spacing: { after: 300 },
+            spacing: { after: 400 },
           })
         );
+      } else {
+        children.push(new Paragraph({ spacing: { after: 200 } }));
       }
 
-      // Divider
-      children.push(
-        new Paragraph({
-          border: {
-            bottom: { color: 'e5e7eb', size: 6, style: BorderStyle.SINGLE, space: 8 },
-          },
-          spacing: { after: 400 },
-        })
-      );
+      // Add sections with professional formatting
+      sections.forEach((section, sectionIndex) => {
+        // Section header with number
+        if (section.title) {
+          const headerText = section.number 
+            ? `${section.number}. ${section.title}`
+            : section.title;
+          
+          children.push(
+            new Paragraph({
+              children: [
+                new TextRun({
+                  text: headerText,
+                  bold: true,
+                  size: 26,
+                  color: '1f2937',
+                }),
+              ],
+              heading: HeadingLevel.HEADING_2,
+              spacing: { before: sectionIndex > 0 ? 400 : 0, after: 80 },
+            }),
+            // Section underline
+            new Paragraph({
+              border: {
+                bottom: { color: 'e5e7eb', size: 4, style: BorderStyle.SINGLE, space: 4 },
+              },
+              spacing: { after: 200 },
+            })
+          );
+        }
 
-      // Content paragraphs
-      processedContent.split('\n').filter(line => line.trim()).forEach(line => {
-        const isBullet = line.startsWith('• ');
-        children.push(
-          new Paragraph({
-            children: [
-              new TextRun({
-                text: line,
-                size: 22,
-                color: '374151',
-              }),
-            ],
-            spacing: { after: 140, line: 360 },
-            indent: isBullet ? { left: 720 } : undefined,
-          })
-        );
+        // Section content
+        section.content.forEach(line => {
+          const isBullet = line.startsWith('• ');
+          const isSubBullet = line.startsWith('  • ') || line.startsWith('   • ');
+          
+          children.push(
+            new Paragraph({
+              children: [
+                new TextRun({
+                  text: line,
+                  size: 22,
+                  color: '374151',
+                }),
+              ],
+              spacing: { after: 120, line: 340 },
+              indent: isSubBullet ? { left: 1080 } : isBullet ? { left: 540 } : undefined,
+            })
+          );
+        });
       });
 
       // Disclaimer for AI content
       if (isAssistant) {
         children.push(
+          new Paragraph({ spacing: { before: 600 } }),
           new Paragraph({
-            children: [new TextRun({ text: '' })],
-            spacing: { before: 800 },
             border: {
-              top: { color: 'e5e7eb', size: 6, style: BorderStyle.SINGLE, space: 8 },
+              top: { color: 'e5e7eb', size: 6, style: BorderStyle.SINGLE, space: 12 },
             },
           }),
           new Paragraph({
@@ -152,6 +246,7 @@ export const MessageExport = ({ role, content, model, createdAt, className }: Me
               }),
             ],
             alignment: AlignmentType.CENTER,
+            spacing: { before: 200 },
           })
         );
       }
@@ -237,14 +332,21 @@ export const MessageExport = ({ role, content, model, createdAt, className }: Me
       const isAssistant = role === 'assistant';
       const sectionTitle = isAssistant ? 'AI ANALYSIS' : 'QUERY';
       const processedContent = isAssistant ? cleanContent(content, true) : cleanContent(content);
+      const sections = parseIntoSections(processedContent);
 
       let y = margin;
 
       // Title
-      pdf.setFontSize(18);
+      pdf.setFontSize(20);
       pdf.setFont('helvetica', 'bold');
       pdf.setTextColor(isAssistant ? 37 : 31, isAssistant ? 99 : 41, isAssistant ? 235 : 55);
       pdf.text(sectionTitle, margin, y);
+      y += 4;
+
+      // Decorative underline
+      pdf.setDrawColor(isAssistant ? 59 : 107, isAssistant ? 130 : 114, isAssistant ? 246 : 128);
+      pdf.setLineWidth(0.8);
+      pdf.line(margin, y, margin + 50, y);
       y += 10;
 
       // Timestamp
@@ -257,29 +359,65 @@ export const MessageExport = ({ role, content, model, createdAt, className }: Me
       // Model info
       if (isAssistant && modelInfo) {
         pdf.text(`Model: ${modelInfo.name}`, margin, y);
-        y += 6;
+        y += 8;
+      } else {
+        y += 4;
       }
 
-      y += 2;
-      pdf.setDrawColor(229, 231, 235);
-      pdf.setLineWidth(0.3);
-      pdf.line(margin, y, pageWidth - margin, y);
-      y += 12;
-
-      // Content
-      pdf.setFontSize(11);
-      pdf.setFont('helvetica', 'normal');
-      pdf.setTextColor(55, 65, 81);
-      
-      const lines = pdf.splitTextToSize(processedContent, maxWidth);
-      
-      lines.forEach((line: string) => {
-        if (y > pageHeight - margin - 20) {
+      // Content sections
+      sections.forEach((section, sectionIndex) => {
+        // Check for page break
+        if (y > pageHeight - 40) {
           pdf.addPage();
           y = margin;
         }
-        pdf.text(line, margin, y);
-        y += 6;
+
+        // Section header
+        if (section.title) {
+          if (sectionIndex > 0) y += 6;
+          
+          pdf.setFontSize(13);
+          pdf.setFont('helvetica', 'bold');
+          pdf.setTextColor(31, 41, 55);
+          
+          const headerText = section.number 
+            ? `${section.number}. ${section.title}`
+            : section.title;
+          
+          pdf.text(headerText, margin, y);
+          y += 4;
+
+          // Section underline
+          pdf.setDrawColor(229, 231, 235);
+          pdf.setLineWidth(0.3);
+          pdf.line(margin, y, pageWidth - margin, y);
+          y += 8;
+        }
+
+        // Section content
+        pdf.setFontSize(11);
+        pdf.setFont('helvetica', 'normal');
+        pdf.setTextColor(55, 65, 81);
+
+        section.content.forEach(line => {
+          if (y > pageHeight - margin - 20) {
+            pdf.addPage();
+            y = margin;
+          }
+          
+          const isBullet = line.startsWith('• ');
+          const xOffset = isBullet ? margin + 5 : margin;
+          
+          const lines = pdf.splitTextToSize(line, maxWidth - (isBullet ? 5 : 0));
+          lines.forEach((textLine: string) => {
+            if (y > pageHeight - margin - 20) {
+              pdf.addPage();
+              y = margin;
+            }
+            pdf.text(textLine, xOffset, y);
+            y += 6;
+          });
+        });
       });
 
       // Disclaimer for AI content
@@ -290,6 +428,7 @@ export const MessageExport = ({ role, content, model, createdAt, className }: Me
         }
         y += 10;
         pdf.setDrawColor(229, 231, 235);
+        pdf.setLineWidth(0.3);
         pdf.line(margin, y, pageWidth - margin, y);
         y += 8;
         pdf.setFontSize(9);
@@ -298,7 +437,7 @@ export const MessageExport = ({ role, content, model, createdAt, className }: Me
         pdf.text('This content was generated using AI. Please verify critical information independently.', pageWidth / 2, y, { align: 'center' });
       }
 
-      // Add page numbers
+      // Add page numbers and headers to all pages
       const totalPages = pdf.getNumberOfPages();
       for (let i = 1; i <= totalPages; i++) {
         pdf.setPage(i);
