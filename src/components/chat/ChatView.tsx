@@ -73,6 +73,40 @@ export const ChatView = () => {
     }
   }, [chatId, loadMessages, loadChatDocuments]);
 
+  // Real-time subscription for chat document status updates
+  useEffect(() => {
+    if (!chatId || !user) return;
+    
+    const channel = supabase
+      .channel(`chat-docs-${chatId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'chat_documents',
+          filter: `chat_id=eq.${chatId}`,
+        },
+        (payload) => {
+          const updated = payload.new as {
+            id: string;
+            status: string;
+            error_message?: string | null;
+          };
+          setChatDocs(prev => prev.map(d => 
+            d.id === updated.id 
+              ? { ...d, status: updated.status, error_message: updated.error_message } 
+              : d
+          ));
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [chatId, user]);
+
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
@@ -145,6 +179,9 @@ export const ChatView = () => {
       const validDocs = uploadedDocs.filter(doc => doc !== undefined);
       const processPromises = validDocs.map(doc => processDocument(doc.id, doc.name));
       await Promise.all(processPromises);
+      
+      // Wait for database consistency before allowing message send
+      await new Promise(resolve => setTimeout(resolve, 800));
     } catch (e) {
       console.error('File processing error:', e);
     }
@@ -164,6 +201,10 @@ export const ChatView = () => {
         const validDocs = uploadedDocs.filter(doc => doc !== undefined);
         const processPromises = validDocs.map(doc => processDocument(doc.id, doc.name));
         await Promise.all(processPromises);
+        
+        // CRITICAL: Wait for database consistency before sending message
+        // Ensures chunks are committed and queryable by the chat function
+        await new Promise(resolve => setTimeout(resolve, 800));
       } catch (e) {
         console.error('File processing error:', e);
       }
