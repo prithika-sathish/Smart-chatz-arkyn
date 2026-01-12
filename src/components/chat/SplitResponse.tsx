@@ -1,12 +1,13 @@
-import { motion } from 'framer-motion';
-import { Bot, Copy, Check, RefreshCw } from 'lucide-react';
-import { useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Bot, Copy, Check, RefreshCw, Link2, Unlink2, Maximize2, Minimize2 } from 'lucide-react';
+import { useState, useRef, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { getModelById } from '@/lib/models';
 import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
 import { MessageExport } from './MessageExport';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 interface ResponsePane {
   id: string;
@@ -27,6 +28,10 @@ export const SplitResponse = ({
   createdAt,
 }: SplitResponseProps) => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [syncScroll, setSyncScroll] = useState(true);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const scrollRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const isScrollingSelf = useRef(false);
 
   const copyToClipboard = async (id: string, content: string) => {
     await navigator.clipboard.writeText(content);
@@ -34,8 +39,38 @@ export const SplitResponse = ({
     setTimeout(() => setCopiedId(null), 2000);
   };
 
+  const handleScroll = useCallback((sourceIndex: number) => {
+    if (!syncScroll || isScrollingSelf.current) return;
+    
+    const source = scrollRefs.current[sourceIndex];
+    if (!source) return;
+    
+    const maxScroll = source.scrollHeight - source.clientHeight;
+    if (maxScroll <= 0) return;
+    
+    const percentage = source.scrollTop / maxScroll;
+    
+    isScrollingSelf.current = true;
+    
+    scrollRefs.current.forEach((target, i) => {
+      if (i !== sourceIndex && target) {
+        const targetMaxScroll = target.scrollHeight - target.clientHeight;
+        if (targetMaxScroll > 0) {
+          target.scrollTop = percentage * targetMaxScroll;
+        }
+      }
+    });
+    
+    requestAnimationFrame(() => {
+      isScrollingSelf.current = false;
+    });
+  }, [syncScroll]);
+
+  const toggleExpand = (id: string) => {
+    setExpandedId(prev => prev === id ? null : id);
+  };
+
   if (responses.length === 1) {
-    // Single response - render normally (handled by ChatMessage)
     return null;
   }
 
@@ -46,11 +81,41 @@ export const SplitResponse = ({
       transition={{ duration: 0.2 }}
       className="w-full"
     >
+      {/* Sync Toggle Header */}
+      <div className="flex items-center justify-end gap-2 mb-2">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setSyncScroll(!syncScroll)}
+              className={cn(
+                "h-7 px-2 text-xs gap-1.5 rounded-lg transition-all",
+                syncScroll 
+                  ? "text-primary bg-primary/10 hover:bg-primary/20" 
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {syncScroll ? (
+                <Link2 className="h-3.5 w-3.5" />
+              ) : (
+                <Unlink2 className="h-3.5 w-3.5" />
+              )}
+              {syncScroll ? 'Synced' : 'Independent'}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="left">
+            <p>{syncScroll ? 'Click to scroll independently' : 'Click to sync scrolling'}</p>
+          </TooltipContent>
+        </Tooltip>
+      </div>
+
       {/* Split View Container */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {responses.map((response, index) => {
           const modelInfo = getModelById(response.model);
           const isCopied = copiedId === response.id;
+          const isExpanded = expandedId === response.id;
 
           return (
             <motion.div
@@ -58,13 +123,15 @@ export const SplitResponse = ({
               initial={{ opacity: 0, x: index === 0 ? -10 : 10 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ duration: 0.2, delay: index * 0.05 }}
+              layout
               className={cn(
                 'group flex flex-col rounded-2xl overflow-hidden',
-                'glass-glossy'
+                'glass-glossy',
+                'border border-transparent hover:border-primary/20 transition-colors duration-300'
               )}
             >
               {/* Model Header */}
-              <div className="flex items-center justify-between px-3 py-2 border-b border-border/30">
+              <div className="flex items-center justify-between px-3 py-2 border-b border-border/30 bg-background/30">
                 <div className="flex items-center gap-2">
                   <div className="flex h-7 w-7 items-center justify-center rounded-lg glass-glossy-sm">
                     <Bot className="h-3.5 w-3.5 text-primary" />
@@ -75,24 +142,63 @@ export const SplitResponse = ({
                     </span>
                   )}
                 </div>
-                <span className="text-[10px] text-muted-foreground">
-                  {format(new Date(createdAt), 'h:mm a')}
-                </span>
-              </div>
-
-              {/* Content */}
-              <div className="flex-1 p-3 overflow-y-auto max-h-[400px] scrollbar-thin">
-                <div className="text-sm leading-relaxed">
-                  <MarkdownRenderer content={response.content} />
-                  {response.isStreaming && (
-                    <span className="inline-block w-1.5 h-4 bg-primary animate-typing ml-0.5 rounded-sm" />
-                  )}
+                <div className="flex items-center gap-1">
+                  <span className="text-[10px] text-muted-foreground mr-1">
+                    {format(new Date(createdAt), 'h:mm a')}
+                  </span>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => toggleExpand(response.id)}
+                        className="h-6 w-6 p-0 rounded-md opacity-0 group-hover:opacity-100 transition-opacity"
+                      >
+                        {isExpanded ? (
+                          <Minimize2 className="h-3 w-3" />
+                        ) : (
+                          <Maximize2 className="h-3 w-3" />
+                        )}
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      <p>{isExpanded ? 'Collapse' : 'Expand'}</p>
+                    </TooltipContent>
+                  </Tooltip>
                 </div>
               </div>
 
+              {/* Content */}
+              <AnimatePresence mode="wait">
+                <motion.div
+                  ref={(el) => { scrollRefs.current[index] = el; }}
+                  onScroll={() => handleScroll(index)}
+                  initial={false}
+                  animate={{ 
+                    maxHeight: isExpanded ? '80vh' : 400,
+                  }}
+                  transition={{ duration: 0.3, ease: 'easeInOut' }}
+                  className={cn(
+                    "flex-1 p-3 overflow-y-auto scrollbar-thin",
+                    "scroll-smooth"
+                  )}
+                  style={{ minHeight: 200 }}
+                >
+                  <div className="text-sm leading-relaxed">
+                    <MarkdownRenderer content={response.content} />
+                    {response.isStreaming && (
+                      <span className="inline-block w-1.5 h-4 bg-primary animate-typing ml-0.5 rounded-sm" />
+                    )}
+                  </div>
+                </motion.div>
+              </AnimatePresence>
+
+              {/* Scroll indicator */}
+              <div className="h-px bg-gradient-to-r from-transparent via-border/50 to-transparent" />
+
               {/* Actions */}
               {!response.isStreaming && (
-                <div className="flex items-center gap-1 px-3 py-2 border-t border-border/20 opacity-0 group-hover:opacity-100 transition-opacity">
+                <div className="flex items-center gap-1 px-3 py-2 border-t border-border/20 opacity-0 group-hover:opacity-100 transition-opacity bg-background/20">
                   <Button
                     variant="ghost"
                     size="sm"
