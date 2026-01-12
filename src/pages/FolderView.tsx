@@ -14,6 +14,7 @@ import { Progress } from '@/components/ui/progress';
 import { UserMenu } from '@/components/UserMenu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SidebarTrigger } from '@/components/ui/sidebar';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { format } from 'date-fns';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
@@ -50,6 +51,24 @@ export default function FolderView() {
   const [searchQuery, setSearchQuery] = useState('');
   const [editingChat, setEditingChat] = useState<{ id: string; title: string } | null>(null);
   const [reprocessingId, setReprocessingId] = useState<string | null>(null);
+  
+  // Delete confirmation state
+  const [deleteConfirm, setDeleteConfirm] = useState<{
+    type: 'chat' | 'document';
+    id: string;
+    name: string;
+  } | null>(null);
+
+  const handleConfirmDelete = async () => {
+    if (!deleteConfirm) return;
+    
+    if (deleteConfirm.type === 'chat') {
+      await deleteChat(deleteConfirm.id);
+    } else {
+      await deleteDocument(deleteConfirm.id);
+    }
+    setDeleteConfirm(null);
+  };
 
   // Fetch folder name
   useEffect(() => {
@@ -247,7 +266,10 @@ export default function FolderView() {
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           className="text-destructive focus:text-destructive"
-                          onClick={(e) => { e.stopPropagation(); deleteChat(chat.id); }}
+                          onClick={(e) => { 
+                            e.stopPropagation(); 
+                            setDeleteConfirm({ type: 'chat', id: chat.id, name: chat.title }); 
+                          }}
                         >
                           <Trash2 className="h-4 w-4 mr-2" /> Delete
                         </DropdownMenuItem>
@@ -383,7 +405,7 @@ export default function FolderView() {
                           variant="ghost"
                           size="icon"
                           className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity duration-100"
-                          onClick={() => deleteDocument(doc.id)}
+                          onClick={() => setDeleteConfirm({ type: 'document', id: doc.id, name: doc.name })}
                         >
                           <X className="h-3 w-3" />
                         </Button>
@@ -417,6 +439,20 @@ export default function FolderView() {
             </div>
           </DialogContent>
         </Dialog>
+
+        {/* Delete Confirmation Dialog */}
+        <ConfirmDialog
+          open={!!deleteConfirm}
+          onOpenChange={() => setDeleteConfirm(null)}
+          title={deleteConfirm?.type === 'chat' ? 'Delete Chat?' : 'Delete Document?'}
+          description={
+            deleteConfirm?.type === 'chat'
+              ? `This will permanently delete "${deleteConfirm?.name}" and all its messages. This action cannot be undone.`
+              : `This will permanently delete "${deleteConfirm?.name}" and remove it from your folder's context. This action cannot be undone.`
+          }
+          variant="destructive"
+          onConfirm={handleConfirmDelete}
+        />
       </main>
     </div>
   );
