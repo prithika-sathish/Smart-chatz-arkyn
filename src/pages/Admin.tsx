@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowLeft, Shield, Users, FileText, MessageSquare, AlertTriangle, Clock, TrendingUp, RefreshCw } from 'lucide-react';
+import { Shield, Users, FileText, MessageSquare, AlertTriangle, Clock, TrendingUp, RefreshCw, ArrowLeft } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
+import { SidebarTrigger } from '@/components/ui/sidebar';
 import { toast } from 'sonner';
 
 interface UserUsage {
@@ -213,34 +214,27 @@ export default function Admin() {
   }
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen bg-background flex flex-col">
       {/* Header */}
-      <header className="sticky top-0 z-50 glass border-b">
-        <div className="container mx-auto flex items-center justify-between px-6 py-4">
+      <header className="sticky top-0 z-50 glass-header">
+        <div className="flex items-center justify-between px-4 lg:px-6 py-3">
           <div className="flex items-center gap-3">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => navigate('/')}
-              className="rounded-xl"
-            >
-              <ArrowLeft className="h-5 w-5" />
-            </Button>
+            <SidebarTrigger className="h-9 w-9" />
             <div className="flex items-center gap-3">
-              <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-primary/10">
-                <Shield className="w-5 h-5 text-primary" />
+              <div className="flex items-center justify-center w-9 h-9 rounded-xl bg-primary/10">
+                <Shield className="w-4 h-4 text-primary" />
               </div>
-              <h1 className="text-xl font-bold tracking-tight">Admin Dashboard</h1>
+              <h1 className="text-lg font-semibold">Admin Dashboard</h1>
             </div>
           </div>
-          <Button onClick={loadAdminData} disabled={refreshing} variant="outline">
+          <Button onClick={loadAdminData} disabled={refreshing} variant="outline" size="sm">
             <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
             Refresh
           </Button>
         </div>
       </header>
 
-      <main className="container mx-auto px-6 py-8 space-y-8">
+      <main className="flex-1 px-4 lg:px-6 py-6 space-y-8 overflow-y-auto">
         {/* Metrics Cards */}
         {metrics && (
           <motion.div

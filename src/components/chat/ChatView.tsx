@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowLeft, FileText, Sparkles } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { FileText, Sparkles } from 'lucide-react';
 import { ChatMessage } from './ChatMessage';
 import { ChatInput } from './ChatInput';
 import { ChatDocumentsList } from './ChatDocumentsList';
@@ -13,6 +12,7 @@ import { useChat, Message } from '@/hooks/useChat';
 import { Skeleton } from '@/components/ui/skeleton';
 import { UserMenu } from '@/components/UserMenu';
 import { TokenUsageMeter } from '@/components/TokenUsageMeter';
+import { SidebarTrigger } from '@/components/ui/sidebar';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
@@ -211,14 +211,7 @@ export const ChatView = () => {
         <header className="sticky top-0 z-50 glass-header">
           <div className="flex items-center justify-between px-4 lg:px-6 py-3">
             <div className="flex items-center gap-3">
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => navigate(`/folder/${folderId}`)}
-                className="rounded-xl"
-              >
-                <ArrowLeft className="h-5 w-5" />
-              </Button>
+              <SidebarTrigger className="h-9 w-9" />
               <div className="flex items-center gap-3">
                 <div className="flex items-center justify-center w-9 h-9 rounded-xl glass-glossy-sm">
                   <Sparkles className="w-4 h-4 text-primary" />

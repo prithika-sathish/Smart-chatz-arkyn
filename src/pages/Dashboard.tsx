@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Plus, Folder, MoreVertical, Pencil, Trash2, Sparkles } from 'lucide-react';
+import { Plus, Folder, MoreVertical, Pencil, Trash2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFolders } from '@/hooks/useFolders';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { UserMenu } from '@/components/UserMenu';
+import { SidebarTrigger } from '@/components/ui/sidebar';
 import { format } from 'date-fns';
 
 const containerVariants = {
@@ -51,21 +52,19 @@ export default function Dashboard() {
   };
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen bg-background flex flex-col">
       {/* Header */}
-      <header className="sticky top-0 z-50 glass border-b">
-        <div className="container mx-auto flex items-center justify-between px-6 py-4">
+      <header className="sticky top-0 z-50 glass-header">
+        <div className="flex items-center justify-between px-4 lg:px-6 py-3">
           <div className="flex items-center gap-3">
-            <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-primary/10">
-              <Sparkles className="w-5 h-5 text-primary" />
-            </div>
-            <h1 className="text-xl font-bold tracking-tight">OnlyChatz</h1>
+            <SidebarTrigger className="h-9 w-9" />
+            <h1 className="text-lg font-semibold">Dashboard</h1>
           </div>
           <UserMenu />
         </div>
       </header>
 
-      <main className="container mx-auto px-6 py-8">
+      <main className="flex-1 px-4 lg:px-6 py-6 overflow-y-auto">
         {/* Page Header */}
         <motion.div
           initial={{ opacity: 0, y: -8 }}
