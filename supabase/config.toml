@@ -34,17 +34,8 @@ enable_confirmations = true
 [functions.chat]
 verify_jwt = false
 
-[functions.process-document]
-verify_jwt = false
-
 [functions.process-chat-document]
 verify_jwt = false
 
 [functions.promote-chat-document]
-verify_jwt = false
-
-[functions.process-document-worker]
-verify_jwt = false
-
-[functions.trigger-document-worker]
 verify_jwt = false

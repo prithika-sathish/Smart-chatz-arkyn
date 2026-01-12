@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { encodeBase64 } from "jsr:@std/encoding/base64";
 import { extractText } from "https://esm.sh/unpdf@0.12.1";
+import mammoth from "https://esm.sh/mammoth@1.8.0";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -10,6 +11,7 @@ const corsHeaders = {
 
 const MAX_FILE_SIZE = 15 * 1024 * 1024; // 15MB
 const MIN_TEXT_LENGTH = 100; // Minimum characters for valid extraction
+const CHUNK_BATCH_SIZE = 20; // Process chunks in parallel batches
 
 // Fast local PDF extraction using unpdf (Deno-compatible)
 async function extractTextFromPdfFast(fileData: Blob): Promise<string | null> {
@@ -33,6 +35,29 @@ async function extractTextFromPdfFast(fileData: Blob): Promise<string | null> {
     return null;
   } catch (err) {
     console.log('Fast PDF extraction failed, falling back to AI:', err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
+// Fast local DOCX extraction using mammoth
+async function extractTextFromDocxFast(fileData: Blob): Promise<string | null> {
+  try {
+    console.log('Attempting fast local DOCX extraction with mammoth...');
+    const startTime = Date.now();
+    const arrayBuffer = await fileData.arrayBuffer();
+    
+    const result = await mammoth.extractRawText({ arrayBuffer });
+    const text = result.value.trim();
+    
+    if (text.length > MIN_TEXT_LENGTH) {
+      console.log(`Fast DOCX extraction successful in ${Date.now() - startTime}ms, extracted ${text.length} characters`);
+      return text;
+    }
+    
+    console.log('Fast DOCX extraction returned insufficient text, falling back to AI...');
+    return null;
+  } catch (err) {
+    console.log('Fast DOCX extraction failed, falling back to AI:', err instanceof Error ? err.message : err);
     return null;
   }
 }
@@ -197,6 +222,7 @@ serve(async (req) => {
 
     // Extract text based on file type
     let textContent = '';
+    let extractionMethod = 'unknown';
     const fileType = doc.file_type?.toLowerCase() || '';
     const fileName = doc.name?.toLowerCase() || '';
     
@@ -208,25 +234,37 @@ serve(async (req) => {
       if (isTxt) {
         // Plain text files - read directly
         textContent = await fileData.text();
+        extractionMethod = 'direct';
         console.log('Extracted text file, length:', textContent.length);
       } else if (isPdf) {
         // Try fast local extraction first, fall back to AI if needed
         const fastText = await extractTextFromPdfFast(fileData);
         if (fastText) {
           textContent = fastText;
+          extractionMethod = 'unpdf';
         } else {
           textContent = await extractTextWithOpenAI(fileData, doc.name);
+          extractionMethod = 'openai';
         }
       } else if (isDocx) {
-        // DOCX still needs AI extraction
-        console.log('Using OpenAI to extract text from DOCX:', doc.file_type);
-        textContent = await extractTextWithOpenAI(fileData, doc.name);
+        // Try fast local DOCX extraction first, fall back to AI if needed
+        const fastText = await extractTextFromDocxFast(fileData);
+        if (fastText) {
+          textContent = fastText;
+          extractionMethod = 'mammoth';
+        } else {
+          console.log('Using OpenAI to extract text from DOCX:', doc.file_type);
+          textContent = await extractTextWithOpenAI(fileData, doc.name);
+          extractionMethod = 'openai';
+        }
       } else {
         // For other formats, try to read as text
         try {
           textContent = await fileData.text();
+          extractionMethod = 'direct';
         } catch {
           textContent = `Document: ${doc.name} (Unable to extract text from this format)`;
+          extractionMethod = 'fallback';
         }
       }
     } catch (extractError) {
@@ -257,6 +295,8 @@ serve(async (req) => {
       });
     }
 
+    console.log(`Extraction method: ${extractionMethod}, text length: ${textContent.length}`);
+
     // Update stage to chunking
     await supabase.from('chat_documents').update({ processing_stage: 'chunking' }).eq('id', documentId);
 
@@ -274,7 +314,7 @@ serve(async (req) => {
       console.error('Error deleting old chunks:', deleteError);
     }
 
-    // Insert new chunks with correct keys
+    // Prepare chunk inserts
     const chunkInserts = chunks.map((content, index) => ({
       chat_document_id: documentId,
       chat_id: doc.chat_id,
@@ -283,21 +323,27 @@ serve(async (req) => {
       chunk_index: index,
     }));
 
-    const { error: chunksError } = await supabase
-      .from('chat_document_chunks')
-      .insert(chunkInserts);
+    // Insert chunks in parallel batches for faster processing
+    const insertStartTime = Date.now();
+    for (let i = 0; i < chunkInserts.length; i += CHUNK_BATCH_SIZE) {
+      const batch = chunkInserts.slice(i, i + CHUNK_BATCH_SIZE);
+      const { error: chunksError } = await supabase
+        .from('chat_document_chunks')
+        .insert(batch);
 
-    if (chunksError) {
-      console.error('Chunks insert error:', chunksError);
-      await supabase
-        .from('chat_documents')
-        .update({ status: 'failed' })
-        .eq('id', documentId);
-      return new Response(JSON.stringify({ error: 'Failed to save chunks' }), {
-        status: 500,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      if (chunksError) {
+        console.error('Chunks insert error:', chunksError);
+        await supabase
+          .from('chat_documents')
+          .update({ status: 'failed', error_message: 'Failed to save chunks' })
+          .eq('id', documentId);
+        return new Response(JSON.stringify({ error: 'Failed to save chunks' }), {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
     }
+    console.log(`Inserted ${chunks.length} chunks in ${Date.now() - insertStartTime}ms`);
 
     // Update status to completed
     await supabase
@@ -305,9 +351,13 @@ serve(async (req) => {
       .update({ status: 'completed', processing_stage: 'complete' })
       .eq('id', documentId);
 
-    console.log(`Successfully processed chat document ${doc.name}: ${chunks.length} chunks created`);
+    console.log(`Successfully processed chat document ${doc.name}: ${chunks.length} chunks created using ${extractionMethod}`);
 
-    return new Response(JSON.stringify({ success: true, chunks: chunks.length }), {
+    return new Response(JSON.stringify({ 
+      success: true, 
+      chunks: chunks.length,
+      method: extractionMethod 
+    }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   } catch (e) {

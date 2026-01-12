@@ -6,7 +6,27 @@ interface MarkdownRendererProps {
   className?: string;
 }
 
+// Preprocess content to fix common markdown issues that cause asterisks to render
+const preprocessMarkdown = (content: string): string => {
+  return content
+    // Fix triple or more asterisks (*** -> **)
+    .replace(/\*{3,}/g, '**')
+    // Fix single asterisks that should be bullets (start of line)
+    .replace(/^\*([^\s*])/gm, '* $1')
+    // Fix unbalanced bold markers - if odd number of **, leave as text
+    .replace(/\*\*([^*]+)$/gm, (match, text) => text)
+    // Fix escaped asterisks that should be rendered as asterisks
+    .replace(/\\\*/g, '∗') // Use Unicode asterisk operator temporarily
+    // Clean up any remaining single asterisks used incorrectly for emphasis
+    // (single * not followed by another * and not at word boundary)
+    .replace(/(?<!\*)\*(?!\*)([\w])/g, '$1')
+    // Restore Unicode asterisks back to regular asterisks after markdown processing
+    .replace(/∗/g, '*');
+};
+
 export const MarkdownRenderer = ({ content, className }: MarkdownRendererProps) => {
+  const processedContent = preprocessMarkdown(content);
+  
   return (
     <div className={cn('prose prose-sm dark:prose-invert max-w-none', className)}>
       <ReactMarkdown
@@ -87,7 +107,7 @@ export const MarkdownRenderer = ({ content, className }: MarkdownRendererProps) 
           ),
         }}
       >
-        {content}
+        {processedContent}
       </ReactMarkdown>
     </div>
   );
