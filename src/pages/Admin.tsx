@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Shield, Users, FileText, MessageSquare, AlertTriangle, Clock, TrendingUp, RefreshCw, ArrowLeft } from 'lucide-react';
+import { Shield, Users, FileText, MessageSquare, ArrowLeft, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { toast } from 'sonner';
@@ -24,26 +23,10 @@ interface UserUsage {
   last_reset_date: string;
 }
 
-interface FailedJob {
-  id: string;
-  document_id: string | null;
-  chat_document_id: string | null;
-  scope: string;
-  status: string;
-  attempts: number;
-  last_error: string | null;
-  next_run_at: string;
-  created_at: string;
-  user_id: string;
-}
-
-interface ProcessingMetrics {
+interface DocumentStats {
   total_docs: number;
-  completed_docs: number;
-  failed_docs: number;
-  avg_duration_ms: number;
-  p50_duration_ms: number;
-  p95_duration_ms: number;
+  total_chats: number;
+  total_messages: number;
 }
 
 export default function Admin() {
@@ -52,8 +35,7 @@ export default function Admin() {
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
   const [usageData, setUsageData] = useState<UserUsage[]>([]);
-  const [failedJobs, setFailedJobs] = useState<FailedJob[]>([]);
-  const [metrics, setMetrics] = useState<ProcessingMetrics | null>(null);
+  const [stats, setStats] = useState<DocumentStats | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
@@ -88,8 +70,7 @@ export default function Admin() {
   const loadAdminData = async () => {
     setRefreshing(true);
     try {
-      // Load user usage data - use service-level access via edge function in production
-      // For now, we'll try to load what we can see
+      // Load user usage data
       const { data: usage } = await supabase
         .from('user_usage')
         .select('*')
@@ -98,84 +79,29 @@ export default function Admin() {
       
       if (usage) setUsageData(usage);
 
-      // Load failed/dead jobs
-      const { data: jobs } = await supabase
-        .from('document_jobs')
-        .select('*')
-        .in('status', ['failed', 'dead'])
-        .order('created_at', { ascending: false })
-        .limit(50);
-      
-      if (jobs) setFailedJobs(jobs as FailedJob[]);
+      // Get document and chat counts
+      const { count: docCount } = await supabase
+        .from('documents')
+        .select('*', { count: 'exact', head: true });
 
-      // Calculate metrics from processing logs
-      const { data: logs } = await supabase
-        .from('processing_logs')
-        .select('duration_ms, event_type')
-        .eq('event_type', 'doc_complete')
-        .order('created_at', { ascending: false })
-        .limit(1000);
+      const { count: chatCount } = await supabase
+        .from('chats')
+        .select('*', { count: 'exact', head: true });
 
-      if (logs && logs.length > 0) {
-        const durations = logs
-          .map(l => l.duration_ms)
-          .filter((d): d is number => d !== null)
-          .sort((a, b) => a - b);
-        
-        const { count: totalCount } = await supabase
-          .from('processing_logs')
-          .select('*', { count: 'exact', head: true });
+      const { count: msgCount } = await supabase
+        .from('messages')
+        .select('*', { count: 'exact', head: true });
 
-        const { count: completedCount } = await supabase
-          .from('processing_logs')
-          .select('*', { count: 'exact', head: true })
-          .eq('event_type', 'doc_complete');
-
-        const { count: failedCount } = await supabase
-          .from('processing_logs')
-          .select('*', { count: 'exact', head: true })
-          .eq('event_type', 'doc_fail');
-
-        setMetrics({
-          total_docs: totalCount || 0,
-          completed_docs: completedCount || 0,
-          failed_docs: failedCount || 0,
-          avg_duration_ms: durations.length > 0 
-            ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length)
-            : 0,
-          p50_duration_ms: durations.length > 0 
-            ? durations[Math.floor(durations.length * 0.5)]
-            : 0,
-          p95_duration_ms: durations.length > 0 
-            ? durations[Math.floor(durations.length * 0.95)]
-            : 0,
-        });
-      }
+      setStats({
+        total_docs: docCount || 0,
+        total_chats: chatCount || 0,
+        total_messages: msgCount || 0,
+      });
     } catch (e) {
       console.error('Failed to load admin data:', e);
       toast.error('Failed to load admin data');
     }
     setRefreshing(false);
-  };
-
-  const handleRetryJob = async (jobId: string) => {
-    try {
-      const { error } = await supabase
-        .from('document_jobs')
-        .update({
-          status: 'queued',
-          attempts: 0,
-          next_run_at: new Date().toISOString(),
-          last_error: null,
-        })
-        .eq('id', jobId);
-
-      if (error) throw error;
-      toast.success('Job re-queued for processing');
-      loadAdminData();
-    } catch (e) {
-      toast.error('Failed to retry job');
-    }
   };
 
   if (loading) {
@@ -235,73 +161,48 @@ export default function Admin() {
       </header>
 
       <main className="flex-1 px-4 lg:px-6 py-6 space-y-8 overflow-y-auto">
-        {/* Metrics Cards */}
-        {metrics && (
+        {/* Stats Cards */}
+        {stats && (
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            className="grid gap-4 md:grid-cols-2 lg:grid-cols-4"
+            className="grid gap-4 md:grid-cols-3"
           >
             <Card>
               <CardHeader className="pb-2">
                 <CardDescription>Total Documents</CardDescription>
-                <CardTitle className="text-3xl">{metrics.total_docs}</CardTitle>
+                <CardTitle className="text-3xl">{stats.total_docs}</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <FileText className="h-4 w-4" />
-                  Processed all time
+                  Folder documents
                 </div>
               </CardContent>
             </Card>
 
             <Card>
               <CardHeader className="pb-2">
-                <CardDescription>Success Rate</CardDescription>
-                <CardTitle className="text-3xl">
-                  {metrics.total_docs > 0 
-                    ? `${Math.round((metrics.completed_docs / metrics.total_docs) * 100)}%`
-                    : 'N/A'}
-                </CardTitle>
+                <CardDescription>Total Chats</CardDescription>
+                <CardTitle className="text-3xl">{stats.total_chats}</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <TrendingUp className="h-4 w-4" />
-                  {metrics.completed_docs} completed, {metrics.failed_docs} failed
+                  <MessageSquare className="h-4 w-4" />
+                  Conversations
                 </div>
               </CardContent>
             </Card>
 
             <Card>
               <CardHeader className="pb-2">
-                <CardDescription>p50 Latency</CardDescription>
-                <CardTitle className="text-3xl">
-                  {metrics.p50_duration_ms > 0 
-                    ? `${(metrics.p50_duration_ms / 1000).toFixed(1)}s`
-                    : 'N/A'}
-                </CardTitle>
+                <CardDescription>Total Messages</CardDescription>
+                <CardTitle className="text-3xl">{stats.total_messages}</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Clock className="h-4 w-4" />
-                  Median processing time
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>p95 Latency</CardDescription>
-                <CardTitle className="text-3xl">
-                  {metrics.p95_duration_ms > 0 
-                    ? `${(metrics.p95_duration_ms / 1000).toFixed(1)}s`
-                    : 'N/A'}
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Clock className="h-4 w-4" />
-                  95th percentile
+                  <Users className="h-4 w-4" />
+                  All user messages
                 </div>
               </CardContent>
             </Card>
@@ -357,74 +258,6 @@ export default function Admin() {
                         </TableCell>
                         <TableCell className="text-muted-foreground">
                           {usage.last_reset_date}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>
-        </motion.div>
-
-        {/* Failed Jobs Section */}
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 }}
-        >
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <AlertTriangle className="h-5 w-5 text-destructive" />
-                Failed Document Jobs
-              </CardTitle>
-              <CardDescription>
-                Jobs that failed or reached max attempts
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {failedJobs.length === 0 ? (
-                <p className="text-muted-foreground text-center py-8">No failed jobs 🎉</p>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Job ID</TableHead>
-                      <TableHead>Scope</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Attempts</TableHead>
-                      <TableHead>Error</TableHead>
-                      <TableHead>Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {failedJobs.map((job) => (
-                      <TableRow key={job.id}>
-                        <TableCell className="font-mono text-xs">
-                          {job.id.slice(0, 8)}...
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="outline">{job.scope}</Badge>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={job.status === 'dead' ? 'destructive' : 'secondary'}>
-                            {job.status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>{job.attempts}/3</TableCell>
-                        <TableCell className="max-w-[200px] truncate text-xs text-muted-foreground">
-                          {job.last_error || 'Unknown error'}
-                        </TableCell>
-                        <TableCell>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleRetryJob(job.id)}
-                          >
-                            <RefreshCw className="h-3 w-3 mr-1" />
-                            Retry
-                          </Button>
                         </TableCell>
                       </TableRow>
                     ))}

@@ -155,25 +155,18 @@ export const useDocuments = (folderId: string) => {
       });
       toast.success('Document uploaded');
 
-      // Create processing job instead of direct invoke
-      const { error: jobError } = await supabase
-        .from('document_jobs')
-        .insert({
-          document_id: data.id,
-          scope: 'folder',
-          status: 'queued',
-          user_id: user.id,
-          next_run_at: new Date().toISOString(),
+      // Trigger processing via edge function
+      try {
+        const { error: processError } = await supabase.functions.invoke('process-document', {
+          body: { documentId: data.id, scope: 'folder' },
         });
-
-      if (jobError) {
-        console.error('Failed to create processing job:', jobError);
-        // Update document status to failed if job creation fails
-        await supabase.from('documents').update({ 
-          status: 'failed', 
-          error_message: 'Failed to queue for processing' 
-        }).eq('id', data.id);
-        toast.error('Failed to queue document for processing');
+        
+        if (processError) {
+          console.error('Failed to trigger processing:', processError);
+          toast.error('Document uploaded but processing failed to start');
+        }
+      } catch (err) {
+        console.error('Processing trigger error:', err);
       }
 
       return data;

@@ -32,15 +32,14 @@ export const SplitResponse = ({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const scrollRefs = useRef<(HTMLDivElement | null)[]>([]);
   const scrollLockRef = useRef(false);
-  const scrollTimeoutRef = useRef<number | null>(null);
-  const lastScrollSourceRef = useRef<number | null>(null);
+  const rafIdRef = useRef<number | null>(null);
+  const unlockTimeoutRef = useRef<number | null>(null);
 
-  // Cleanup timeout on unmount
+  // Cleanup on unmount
   useEffect(() => {
     return () => {
-      if (scrollTimeoutRef.current) {
-        clearTimeout(scrollTimeoutRef.current);
-      }
+      if (rafIdRef.current) cancelAnimationFrame(rafIdRef.current);
+      if (unlockTimeoutRef.current) clearTimeout(unlockTimeoutRef.current);
     };
   }, []);
 
@@ -50,43 +49,48 @@ export const SplitResponse = ({
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  // Robust scroll sync with lock mechanism to prevent feedback loops
+  // Robust scroll sync using requestAnimationFrame to prevent feedback loops
   const handleScroll = useCallback((sourceIndex: number) => {
-    // If sync is off or we're in a programmatic scroll, ignore
+    // If sync is off or we're currently syncing, ignore
     if (!syncScroll || scrollLockRef.current) return;
     
-    const source = scrollRefs.current[sourceIndex];
-    if (!source) return;
-    
-    const maxScroll = source.scrollHeight - source.clientHeight;
-    if (maxScroll <= 0) return;
-    
-    const percentage = source.scrollTop / maxScroll;
-    
-    // Lock scrolling to prevent feedback
-    scrollLockRef.current = true;
-    lastScrollSourceRef.current = sourceIndex;
-    
-    // Clear any existing timeout
-    if (scrollTimeoutRef.current) {
-      clearTimeout(scrollTimeoutRef.current);
+    // Cancel any pending animation frame
+    if (rafIdRef.current) {
+      cancelAnimationFrame(rafIdRef.current);
     }
     
-    // Apply scroll to other panes synchronously
-    scrollRefs.current.forEach((target, i) => {
-      if (i !== sourceIndex && target) {
-        const targetMaxScroll = target.scrollHeight - target.clientHeight;
-        if (targetMaxScroll > 0) {
-          target.scrollTop = Math.round(percentage * targetMaxScroll);
-        }
+    rafIdRef.current = requestAnimationFrame(() => {
+      const source = scrollRefs.current[sourceIndex];
+      if (!source) return;
+      
+      const maxScroll = source.scrollHeight - source.clientHeight;
+      if (maxScroll <= 0) return;
+      
+      const percentage = source.scrollTop / maxScroll;
+      
+      // Lock to prevent feedback loop
+      scrollLockRef.current = true;
+      
+      // Clear existing unlock timeout
+      if (unlockTimeoutRef.current) {
+        clearTimeout(unlockTimeoutRef.current);
       }
+      
+      // Apply scroll to other panes
+      scrollRefs.current.forEach((target, i) => {
+        if (i !== sourceIndex && target) {
+          const targetMaxScroll = target.scrollHeight - target.clientHeight;
+          if (targetMaxScroll > 0) {
+            target.scrollTop = Math.round(percentage * targetMaxScroll);
+          }
+        }
+      });
+      
+      // Unlock after 300ms - long enough for all scroll events to settle
+      unlockTimeoutRef.current = window.setTimeout(() => {
+        scrollLockRef.current = false;
+      }, 300);
     });
-    
-    // Longer unlock delay (200ms) to ensure all scroll events have settled
-    scrollTimeoutRef.current = window.setTimeout(() => {
-      scrollLockRef.current = false;
-      lastScrollSourceRef.current = null;
-    }, 200);
   }, [syncScroll]);
 
   const toggleExpand = (id: string) => {

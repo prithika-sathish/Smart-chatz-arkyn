@@ -99,13 +99,9 @@ export default function FolderView() {
         processing_stage: 'pending',
       }).eq('id', docId);
       
-      // Create new processing job
-      const { error } = await supabase.from('document_jobs').insert({
-        document_id: docId,
-        scope: 'folder',
-        status: 'queued',
-        user_id: user.id,
-        next_run_at: new Date().toISOString(),
+      // Trigger processing via edge function
+      const { error } = await supabase.functions.invoke('process-document', {
+        body: { documentId: docId, scope: 'folder' },
       });
       
       if (error) throw error;
