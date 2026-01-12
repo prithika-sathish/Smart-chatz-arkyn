@@ -7,8 +7,11 @@ import { ChatInput } from './ChatInput';
 import { ChatDocumentsList } from './ChatDocumentsList';
 import { SplitResponse } from './SplitResponse';
 import { EmptyState } from './EmptyState';
+import { PinMessageDialog } from './PinMessageDialog';
 import { DropZone } from '@/components/DropZone';
+import { FolderMemoryPanel } from '@/components/FolderMemoryPanel';
 import { useChat, Message } from '@/hooks/useChat';
+import { useFolderMemory, MemoryCategory } from '@/hooks/useFolderMemory';
 import { Skeleton } from '@/components/ui/skeleton';
 import { UserMenu } from '@/components/UserMenu';
 import { TokenUsageMeter } from '@/components/TokenUsageMeter';
@@ -34,7 +37,11 @@ export const ChatView = () => {
   const [chatDocs, setChatDocs] = useState<ChatDocument[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [suggestedPrompt, setSuggestedPrompt] = useState<string | null>(null);
+  const [pinDialogOpen, setPinDialogOpen] = useState(false);
+  const [pinContent, setPinContent] = useState({ content: '', model: '' });
   const { user } = useAuth();
+
+  const { pinMessage, memories } = useFolderMemory(folderId);
 
   const {
     messages,
@@ -173,6 +180,16 @@ export const ChatView = () => {
     regenerate(messageId, newModel);
   };
 
+  const handleOpenPinDialog = (content: string, model?: string) => {
+    setPinContent({ content, model: model || '' });
+    setPinDialogOpen(true);
+  };
+
+  const handlePinMessage = async (category: MemoryCategory, title: string, content: string) => {
+    if (!chatId) return;
+    await pinMessage(chatId, content, pinContent.model || null, category, title);
+  };
+
   // Group messages for split view rendering - use parent_message_id for proper linking
   const groupedMessages = (): { userMessage?: Message; responses: Message[] }[] => {
     const groups: { userMessage?: Message; responses: Message[] }[] = [];
@@ -267,6 +284,13 @@ export const ChatView = () => {
         {/* Messages */}
         <div className="flex-1 overflow-y-auto scrollbar-thin">
           <div className="max-w-4xl mx-auto py-6 px-4">
+            {/* Folder Memory Panel */}
+            {folderId && memories.length > 0 && (
+              <div className="mb-4">
+                <FolderMemoryPanel folderId={folderId} />
+              </div>
+            )}
+
             {/* Chat Documents List */}
             {chatDocs.length > 0 && (
               <div className="mb-6">
@@ -325,6 +349,7 @@ export const ChatView = () => {
                         createdAt={message.created_at}
                         isStreaming={isStreaming && streamingModels.includes(message.model || '')}
                         onRegenerate={handleRegenerate}
+                        onPin={handleOpenPinDialog}
                         currentModel={selectedModels[0] || DEFAULT_MODEL}
                       />
                     ))
@@ -367,6 +392,15 @@ export const ChatView = () => {
           onSuggestedPromptUsed={() => setSuggestedPrompt(null)}
         />
       </div>
+
+      {/* Pin Message Dialog */}
+      <PinMessageDialog
+        open={pinDialogOpen}
+        onOpenChange={setPinDialogOpen}
+        content={pinContent.content}
+        model={pinContent.model}
+        onPin={handlePinMessage}
+      />
     </DropZone>
   );
 };
