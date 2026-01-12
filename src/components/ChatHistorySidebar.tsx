@@ -117,9 +117,12 @@ export function ChatHistorySidebar() {
       )}
       collapsible="icon"
     >
-      {/* Header */}
+      {/* Header - Fixed logo centering when collapsed */}
       <SidebarHeader className="p-3 border-b border-border/30">
-        <div className="flex items-center gap-2">
+        <div className={cn(
+          "flex items-center",
+          collapsed ? "justify-center" : "gap-2"
+        )}>
           <div className="flex items-center justify-center w-9 h-9 rounded-xl bg-primary/10 shrink-0">
             <Sparkles className="w-4 h-4 text-primary" />
           </div>

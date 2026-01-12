@@ -1,6 +1,6 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { Bot, Copy, Check, RefreshCw, Link2, Unlink2, Maximize2, Minimize2 } from 'lucide-react';
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { getModelById } from '@/lib/models';
 import { cn } from '@/lib/utils';
@@ -32,6 +32,16 @@ export const SplitResponse = ({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const scrollRefs = useRef<(HTMLDivElement | null)[]>([]);
   const isScrollingSelf = useRef(false);
+  const scrollTimeoutRef = useRef<number | null>(null);
+
+  // Cleanup timeout on unmount
+  useEffect(() => {
+    return () => {
+      if (scrollTimeoutRef.current) {
+        clearTimeout(scrollTimeoutRef.current);
+      }
+    };
+  }, []);
 
   const copyToClipboard = async (id: string, content: string) => {
     await navigator.clipboard.writeText(content);
@@ -39,6 +49,7 @@ export const SplitResponse = ({
     setTimeout(() => setCopiedId(null), 2000);
   };
 
+  // Fixed scroll sync with proper debouncing to prevent feedback loops
   const handleScroll = useCallback((sourceIndex: number) => {
     if (!syncScroll || isScrollingSelf.current) return;
     
@@ -50,7 +61,13 @@ export const SplitResponse = ({
     
     const percentage = source.scrollTop / maxScroll;
     
+    // Set flag and use timeout-based lock instead of requestAnimationFrame
     isScrollingSelf.current = true;
+    
+    // Clear any existing timeout
+    if (scrollTimeoutRef.current) {
+      clearTimeout(scrollTimeoutRef.current);
+    }
     
     scrollRefs.current.forEach((target, i) => {
       if (i !== sourceIndex && target) {
@@ -61,9 +78,10 @@ export const SplitResponse = ({
       }
     });
     
-    requestAnimationFrame(() => {
+    // Use a longer timeout to prevent feedback loops
+    scrollTimeoutRef.current = window.setTimeout(() => {
       isScrollingSelf.current = false;
-    });
+    }, 100);
   }, [syncScroll]);
 
   const toggleExpand = (id: string) => {
@@ -125,7 +143,7 @@ export const SplitResponse = ({
               transition={{ duration: 0.2, delay: index * 0.05 }}
               layout
               className={cn(
-                'group flex flex-col rounded-2xl overflow-hidden',
+                'flex flex-col rounded-2xl overflow-hidden',
                 'glass-glossy',
                 'border border-transparent hover:border-primary/20 transition-colors duration-300'
               )}
@@ -152,7 +170,7 @@ export const SplitResponse = ({
                         variant="ghost"
                         size="sm"
                         onClick={() => toggleExpand(response.id)}
-                        className="h-6 w-6 p-0 rounded-md opacity-0 group-hover:opacity-100 transition-opacity"
+                        className="h-6 w-6 p-0 rounded-md hover:bg-muted/50 transition-opacity"
                       >
                         {isExpanded ? (
                           <Minimize2 className="h-3 w-3" />
@@ -193,22 +211,19 @@ export const SplitResponse = ({
                 </motion.div>
               </AnimatePresence>
 
-              {/* Scroll indicator */}
-              <div className="h-px bg-gradient-to-r from-transparent via-border/50 to-transparent" />
-
-              {/* Actions */}
+              {/* Actions - Always visible, fixed at bottom */}
               {!response.isStreaming && (
-                <div className="flex items-center gap-1 px-3 py-2 border-t border-border/20 opacity-0 group-hover:opacity-100 transition-opacity bg-background/20">
+                <div className="flex items-center gap-1.5 px-3 py-2 border-t border-border/30 bg-background/40">
                   <Button
                     variant="ghost"
                     size="sm"
                     onClick={() => copyToClipboard(response.id, response.content)}
-                    className="h-6 px-2 text-[10px] rounded-md"
+                    className="h-7 px-2.5 text-xs rounded-md hover:bg-muted/50"
                   >
                     {isCopied ? (
-                      <Check className="h-3 w-3 mr-1" />
+                      <Check className="h-3 w-3 mr-1.5" />
                     ) : (
-                      <Copy className="h-3 w-3 mr-1" />
+                      <Copy className="h-3 w-3 mr-1.5" />
                     )}
                     {isCopied ? 'Copied' : 'Copy'}
                   </Button>
@@ -218,9 +233,9 @@ export const SplitResponse = ({
                       variant="ghost"
                       size="sm"
                       onClick={() => onRegenerate(response.id, response.model)}
-                      className="h-6 px-2 text-[10px] rounded-md"
+                      className="h-7 px-2.5 text-xs rounded-md hover:bg-muted/50"
                     >
-                      <RefreshCw className="h-3 w-3 mr-1" />
+                      <RefreshCw className="h-3 w-3 mr-1.5" />
                       Retry
                     </Button>
                   )}
@@ -230,7 +245,7 @@ export const SplitResponse = ({
                     content={response.content}
                     model={response.model}
                     createdAt={createdAt}
-                    className="h-6 px-2 text-[10px]"
+                    className="h-7 px-2.5 text-xs"
                   />
                 </div>
               )}
