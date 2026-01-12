@@ -21,11 +21,13 @@ import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 import { DEFAULT_MODEL } from '@/lib/models';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { DocumentProcessingProgress } from './DocumentProcessingProgress';
 
 interface ChatDocument {
   id: string;
   name: string;
   status: string;
+  processing_stage?: string | null;
   error_message?: string | null;
 }
 
@@ -59,7 +61,7 @@ export const ChatView = () => {
     if (!chatId || !user) return;
     const { data } = await supabase
       .from('chat_documents')
-      .select('id, name, status, error_message')
+      .select('id, name, status, processing_stage, error_message')
       .eq('chat_id', chatId)
       .eq('user_id', user.id)
       .order('created_at', { ascending: false });
@@ -91,11 +93,12 @@ export const ChatView = () => {
           const updated = payload.new as {
             id: string;
             status: string;
+            processing_stage?: string | null;
             error_message?: string | null;
           };
           setChatDocs(prev => prev.map(d => 
             d.id === updated.id 
-              ? { ...d, status: updated.status, error_message: updated.error_message } 
+              ? { ...d, status: updated.status, processing_stage: updated.processing_stage, error_message: updated.error_message } 
               : d
           ));
         }
@@ -419,6 +422,9 @@ export const ChatView = () => {
             <div ref={messagesEndRef} />
           </div>
         </div>
+
+        {/* Document Processing Progress */}
+        <DocumentProcessingProgress documents={chatDocs} />
 
         {/* Input */}
         <ChatInput
