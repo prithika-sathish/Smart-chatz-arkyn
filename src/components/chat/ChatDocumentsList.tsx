@@ -41,6 +41,7 @@ interface ChatDocument {
   id: string;
   name: string;
   status: string;
+  processing_stage?: string | null;
   error_message?: string | null;
 }
 
@@ -149,17 +150,24 @@ export const ChatDocumentsList = ({
     }
   };
 
-  const getStatusIcon = (status: string) => {
-    switch (status) {
-      case 'completed':
-        return <CheckCircle2 className="w-3.5 h-3.5 text-green-500" />;
-      case 'processing':
-        return <Loader2 className="w-3.5 h-3.5 text-primary animate-spin" />;
-      case 'failed':
-        return <XCircle className="w-3.5 h-3.5 text-destructive" />;
-      default:
-        return <Clock className="w-3.5 h-3.5 text-muted-foreground" />;
+  const getStatusIcon = (status: string, stage?: string | null) => {
+    if (status === 'completed' || stage === 'complete') {
+      return <CheckCircle2 className="w-3.5 h-3.5 text-green-500" />;
     }
+    if (status === 'failed') {
+      return <XCircle className="w-3.5 h-3.5 text-destructive" />;
+    }
+    if (status === 'processing') {
+      const stageLabel = stage === 'parsing' ? 'Extracting...' : 
+                         stage === 'chunking' ? 'Chunking...' : 'Processing...';
+      return (
+        <div className="flex items-center gap-1">
+          <Loader2 className="w-3.5 h-3.5 text-primary animate-spin" />
+          <span className="text-[10px] text-muted-foreground">{stageLabel}</span>
+        </div>
+      );
+    }
+    return <Clock className="w-3.5 h-3.5 text-muted-foreground" />;
   };
 
   return (
@@ -223,7 +231,7 @@ export const ChatDocumentsList = ({
                     {isReprocessing ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
                     ) : (
-                      getStatusIcon(doc.status)
+                      getStatusIcon(doc.status, doc.processing_stage)
                     )}
 
                     {/* Reprocess button for failed docs */}
