@@ -306,6 +306,31 @@ export const useChat = (chatId: string, folderId: string) => {
     setIsStreaming(false);
   };
 
+  // Helper to detect mentioned models from user message content
+  const detectMentionedModels = (content: string): string[] => {
+    const aliases: Record<string, string> = {
+      'gpt': 'gpt-4o', 'gpt-4o': 'gpt-4o', 'gpt-4o-mini': 'gpt-4o-mini',
+      'chatgpt': 'gpt-4o', 'openai': 'gpt-4o',
+      'gemini': 'gemini-2.0-flash', 'gemini-2.0-flash': 'gemini-2.0-flash',
+      'gemini-1.5-pro': 'gemini-1.5-pro', 'google': 'gemini-2.0-flash',
+      'grok': 'grok-3', 'grok-3': 'grok-3', 'grok-3-mini': 'grok-3-mini', 'xai': 'grok-3',
+      'sonar': 'sonar', 'sonar-pro': 'sonar-pro', 'perplexity': 'sonar'
+    };
+    
+    const found = new Set<string>();
+    // Match model mentions: @gpt, gpt:, hey grok, grok tell me, etc.
+    const pattern = /(?:@|hey\s+)?(gpt(?:-4o(?:-mini)?)?|chatgpt|openai|gemini(?:-2\.0-flash|-1\.5-pro)?|google|grok(?:-3(?:-mini)?)?|xai|sonar(?:-pro)?|perplexity)(?:\s*[,:.]|\s+)/gi;
+    
+    for (const match of content.matchAll(pattern)) {
+      const alias = match[1].toLowerCase();
+      if (aliases[alias]) {
+        found.add(aliases[alias]);
+      }
+    }
+    
+    return Array.from(found);
+  };
+
   const regenerate = async (messageId: string, model: string) => {
     regeneratingIdRef.current = messageId;
     
@@ -331,18 +356,27 @@ export const useChat = (chatId: string, folderId: string) => {
     const userMessage = messages[userMessageIndex];
     const previousMessages = messages.slice(0, userMessageIndex);
 
-    // Find ALL sibling assistant responses that share this parent user message
-    // This is critical for proper task routing during regeneration
+    // Find sibling assistant responses that share this parent user message
     const siblingResponses = messages.filter(m => 
       m.role === 'assistant' && m.parent_message_id === userMessage.id
     );
     
-    // Get all models that were part of this multi-model request
-    const allModelsInRequest = siblingResponses
+    // Get models from siblings
+    let allModelsInRequest = siblingResponses
       .map(m => m.model)
       .filter((m): m is string => !!m);
     
-    console.log('[regenerate] Sibling models found:', allModelsInRequest);
+    // FALLBACK: If siblings don't give us enough context (e.g., after regeneration),
+    // parse the user message content to detect mentioned models
+    if (allModelsInRequest.length <= 1) {
+      const mentionedModels = detectMentionedModels(userMessage.content);
+      if (mentionedModels.length > 1) {
+        allModelsInRequest = mentionedModels;
+        console.log('[regenerate] Detected models from user message:', allModelsInRequest);
+      }
+    }
+    
+    console.log('[regenerate] All models in request:', allModelsInRequest);
 
     // Remove the old assistant message from UI and DB
     setMessages(prev => prev.filter(m => m.id !== messageId));
