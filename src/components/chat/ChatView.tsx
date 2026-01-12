@@ -107,32 +107,60 @@ export const ChatView = () => {
 
     setChatDocs(prev => [{ id: doc.id, name: doc.name, status: 'processing' }, ...prev]);
 
+    // Return the doc for parallel processing
+    return doc;
+  };
+
+  const processDocument = async (docId: string, fileName: string) => {
     try {
       await supabase.functions.invoke('process-chat-document', {
-        body: { documentId: doc.id },
+        body: { documentId: docId },
       });
-      setChatDocs(prev => prev.map(d => d.id === doc.id ? { ...d, status: 'completed' } : d));
-      toast.success(`${file.name} processed`);
+      setChatDocs(prev => prev.map(d => d.id === docId ? { ...d, status: 'completed' } : d));
+      toast.success(`${fileName} processed`);
     } catch (e) {
       console.error('Process error:', e);
-      setChatDocs(prev => prev.map(d => d.id === doc.id ? { ...d, status: 'failed' } : d));
+      setChatDocs(prev => prev.map(d => d.id === docId ? { ...d, status: 'failed' } : d));
+      toast.error(`Failed to process ${fileName}`);
     }
   };
 
+  // Process files in parallel for faster uploads
   const handleFilesDropped = async (files: File[]) => {
     setIsUploading(true);
-    for (const file of files) {
-      await uploadChatDocument(file);
+    
+    try {
+      // Upload all files in parallel
+      const uploadPromises = files.map(file => uploadChatDocument(file));
+      const uploadedDocs = await Promise.all(uploadPromises);
+      
+      // Process all documents in parallel (filter out failed uploads)
+      const validDocs = uploadedDocs.filter(doc => doc !== undefined);
+      const processPromises = validDocs.map(doc => processDocument(doc.id, doc.name));
+      await Promise.all(processPromises);
+    } catch (e) {
+      console.error('File processing error:', e);
     }
+    
     setIsUploading(false);
   };
 
   const handleSend = async (content: string, models: string[], files?: File[]) => {
     if (files && files.length > 0) {
       setIsUploading(true);
-      for (const file of files) {
-        await uploadChatDocument(file);
+      
+      try {
+        // Upload and process files in parallel
+        const uploadPromises = files.map(file => uploadChatDocument(file));
+        const uploadedDocs = await Promise.all(uploadPromises);
+        
+        const validDocs = uploadedDocs.filter(doc => doc !== undefined);
+        const processPromises = validDocs.map(doc => processDocument(doc.id, doc.name));
+        await Promise.all(processPromises);
+      } catch (e) {
+        console.error('File processing error:', e);
       }
+      
       setIsUploading(false);
     }
     

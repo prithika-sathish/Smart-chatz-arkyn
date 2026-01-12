@@ -22,6 +22,11 @@ interface TokenUsage {
   total_tokens: number;
 }
 
+interface ModelTask {
+  model: string;
+  task: string;
+}
+
 const MAX_CONTEXT_CHARS = 12000;
 const MAX_CHUNKS = 18;
 
@@ -42,6 +47,68 @@ function extractKeywords(text: string): string[] {
     .split(/\s+/)
     .filter(word => word.length > 2 && !stopWords.has(word))
     .slice(0, 8);
+}
+
+// Parse user prompt to extract model-specific tasks
+// Supports patterns like: "GPT: do X, Grok: do Y" or "@gpt X @grok Y"
+function parseModelTasks(userMessage: string, models: string[]): Map<string, string> {
+  const modelTasks = new Map<string, string>();
+  
+  // Model name mapping for detection
+  const modelPatterns: Record<string, RegExp> = {
+    'gpt-4o': /(?:gpt|chatgpt|openai)/i,
+    'gpt-4o-mini': /(?:gpt|chatgpt|openai)/i,
+    'gemini-2.0-flash': /(?:gemini|google)/i,
+    'gemini-1.5-pro': /(?:gemini|google)/i,
+    'grok-3': /(?:grok|xai)/i,
+    'grok-3-mini': /(?:grok|xai)/i,
+    'sonar': /(?:sonar|perplexity)/i,
+    'sonar-pro': /(?:sonar|perplexity)/i,
+  };
+
+  // Try to detect patterns like "@gpt do this @grok do that" or "GPT: task1, Grok: task2"
+  // Pattern 1: @model or model: format
+  const mentionPattern = /(?:@|^|\s)(gpt|chatgpt|openai|gemini|google|grok|xai|sonar|perplexity)\s*:?\s*([^@]+?)(?=@|\s*(?:gpt|chatgpt|openai|gemini|google|grok|xai|sonar|perplexity)\s*:|$)/gi;
+  
+  const matches = [...userMessage.matchAll(mentionPattern)];
+  
+  if (matches.length > 0) {
+    console.log('[chat] Found model-specific tasks:', matches.map(m => ({ model: m[1], task: m[2]?.trim() })));
+    
+    for (const match of matches) {
+      const mentionedModel = match[1].toLowerCase();
+      const task = match[2]?.trim();
+      
+      if (!task) continue;
+      
+      // Find which actual model this mention maps to
+      for (const model of models) {
+        const pattern = modelPatterns[model];
+        if (pattern && pattern.test(mentionedModel)) {
+          modelTasks.set(model, task);
+          break;
+        }
+      }
+    }
+  }
+  
+  // If we found specific tasks, return them
+  if (modelTasks.size > 0) {
+    // Fill in any models that weren't mentioned with the full message
+    for (const model of models) {
+      if (!modelTasks.has(model)) {
+        modelTasks.set(model, userMessage);
+      }
+    }
+    return modelTasks;
+  }
+  
+  // No model-specific tasks found - all models get the same message
+  for (const model of models) {
+    modelTasks.set(model, userMessage);
+  }
+  
+  return modelTasks;
 }
 
 async function fetchDocumentContext(
@@ -177,7 +244,7 @@ async function streamOpenAI(
       model,
       messages,
       stream: true,
-      stream_options: { include_usage: true }, // Request usage in stream
+      stream_options: { include_usage: true },
     }),
   });
   
@@ -250,7 +317,7 @@ async function streamGrok(
       model,
       messages,
       stream: true,
-      stream_options: { include_usage: true }, // Request usage in stream
+      stream_options: { include_usage: true },
     }),
   });
   return response;
@@ -261,8 +328,20 @@ async function streamPerplexity(
   model: string,
   apiKey: string
 ): Promise<Response> {
-  console.log('Calling Perplexity API with model:', model);
-  console.log('API key present:', !!apiKey, 'length:', apiKey?.length);
+  console.log('[Perplexity] Calling API with model:', model);
+  console.log('[Perplexity] API key present:', !!apiKey, 'length:', apiKey?.length);
+  console.log('[Perplexity] Messages count:', messages.length);
+  
+  // Perplexity requires specific model names
+  const perplexityModel = model === 'sonar' ? 'sonar' : model === 'sonar-pro' ? 'sonar-pro' : model;
+  
+  const requestBody = {
+    model: perplexityModel,
+    messages,
+    stream: true,
+  };
+  
+  console.log('[Perplexity] Request body:', JSON.stringify(requestBody, null, 2));
   
   const response = await fetch('https://api.perplexity.ai/chat/completions', {
     method: 'POST',
@@ -270,34 +349,31 @@ async function streamPerplexity(
       'Authorization': `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({
-      model,
-      messages,
-      stream: true,
-    }),
+    body: JSON.stringify(requestBody),
   });
   
-  console.log('Perplexity response status:', response.status);
+  console.log('[Perplexity] Response status:', response.status);
+  console.log('[Perplexity] Response headers:', Object.fromEntries(response.headers.entries()));
   
   if (response.status === 401) {
     const errorText = await response.text();
-    console.error('Perplexity 401 error (invalid API key):', errorText);
+    console.error('[Perplexity] 401 error (invalid API key):', errorText);
     throw new Error('INVALID_API_KEY');
   }
   if (response.status === 429) {
     const errorText = await response.text();
-    console.error('Perplexity 429 error:', errorText);
+    console.error('[Perplexity] 429 error:', errorText);
     throw new Error('RATE_LIMITED');
   }
   if (response.status === 402 || response.status === 403) {
     const errorText = await response.text();
-    console.error('Perplexity payment/quota error:', errorText);
+    console.error('[Perplexity] Payment/quota error:', errorText);
     throw new Error('QUOTA_EXCEEDED');
   }
   if (!response.ok) {
     const errorText = await response.text();
-    console.error('Perplexity error:', response.status, errorText);
-    throw new Error(`PERPLEXITY_ERROR: ${response.status}`);
+    console.error('[Perplexity] Error:', response.status, errorText);
+    throw new Error(`PERPLEXITY_ERROR: ${response.status} - ${errorText}`);
   }
   
   return response;
@@ -526,6 +602,12 @@ serve(async (req) => {
 
     const latestUserMessage = [...messages].reverse().find((m: Message) => m.role === 'user')?.content || '';
 
+    // Parse model-specific tasks from the user message
+    const modelTasks = parseModelTasks(latestUserMessage, models);
+    const specificTask = modelTasks.get(models[0]) || latestUserMessage;
+    
+    console.log('[chat] Model tasks parsed:', Object.fromEntries(modelTasks));
+
     const { context: documentContext, chunkIds } = await fetchDocumentContext(
       supabase, 
       user.id, 
@@ -550,32 +632,49 @@ CRITICAL FORMATTING RULES - YOU MUST FOLLOW THESE EXACTLY:
 
 DO NOT format text. Just write naturally.`;
 
+    // If using multiple models and tasks were assigned, add context
+    if (models.length > 1 && specificTask !== latestUserMessage) {
+      systemPrompt += `\n\nIMPORTANT: The user has assigned you a specific task. Focus on this task: "${specificTask}"`;
+    }
+
     if (documentContext) {
       systemPrompt += `\n\nYou have access to the following document context. Use this information to answer questions when relevant:\n\n${documentContext}`;
     }
 
+    // For multi-model, potentially modify the user message to be task-specific
+    const modifiedMessages = [...messages];
+    if (models.length > 1 && specificTask !== latestUserMessage) {
+      // Find and modify the last user message
+      for (let i = modifiedMessages.length - 1; i >= 0; i--) {
+        if (modifiedMessages[i].role === 'user') {
+          modifiedMessages[i] = { ...modifiedMessages[i], content: specificTask };
+          break;
+        }
+      }
+    }
+
     const contextMessages: Message[] = [
       { role: 'system', content: systemPrompt },
-      ...messages.slice(-20),
+      ...modifiedMessages.slice(-20),
     ];
 
     let response: Response;
     try {
       switch (provider) {
         case 'openai':
-          response = await streamOpenAI(contextMessages, model, apiKey);
+          response = await streamOpenAI(contextMessages, models[0], apiKey);
           break;
         case 'google':
-          response = await streamGemini(contextMessages, model, apiKey);
+          response = await streamGemini(contextMessages, models[0], apiKey);
           break;
         case 'xai':
-          response = await streamGrok(contextMessages, model, apiKey);
+          response = await streamGrok(contextMessages, models[0], apiKey);
           break;
         case 'perplexity':
-          response = await streamPerplexity(contextMessages, model, apiKey);
+          response = await streamPerplexity(contextMessages, models[0], apiKey);
           break;
         default:
-          response = await streamOpenAI(contextMessages, model, apiKey);
+          response = await streamOpenAI(contextMessages, models[0], apiKey);
       }
     } catch (e) {
       console.error('Provider error:', e);
