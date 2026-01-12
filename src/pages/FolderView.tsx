@@ -39,13 +39,15 @@ export default function FolderView() {
   const { documents, loading: docsLoading, uploading, uploadProgress, loadDocuments, uploadDocument, deleteDocument } = useDocuments(folderId!);
   const [folderName, setFolderName] = useState<string>('');
 
-  // Processing stage helpers
-  const getStageInfo = (stage?: string | null) => {
+  // Processing stage helpers with status color
+  const getStageInfo = (stage?: string | null, status?: string) => {
+    if (status === 'failed') return { label: 'Processing failed', progress: 0, color: 'text-destructive' };
+    
     switch (stage) {
-      case 'parsing': return { label: 'Extracting text...', progress: 35 };
-      case 'chunking': return { label: 'Processing content...', progress: 70 };
-      case 'complete': return { label: 'Ready', progress: 100 };
-      default: return { label: 'Queued', progress: 10 };
+      case 'parsing': return { label: 'Extracting text...', progress: 35, color: 'text-primary' };
+      case 'chunking': return { label: 'Creating searchable chunks...', progress: 70, color: 'text-primary' };
+      case 'complete': return { label: 'Ready for chat', progress: 100, color: 'text-green-600 dark:text-green-400' };
+      default: return { label: 'Waiting in queue...', progress: 10, color: 'text-muted-foreground' };
     }
   };
   const [searchQuery, setSearchQuery] = useState('');
@@ -360,28 +362,32 @@ export default function FolderView() {
                         <span className="text-sm truncate block">{doc.name}</span>
                         {(doc.status === 'processing' || reprocessingId === doc.id) && (
                           <div className="space-y-1 mt-1">
-                            <span className="text-xs text-muted-foreground">
-                              {getStageInfo(doc.processing_stage).label}
+                            <span className={`text-xs ${getStageInfo(doc.processing_stage, doc.status).color}`}>
+                              {getStageInfo(doc.processing_stage, doc.status).label}
                             </span>
                             <Progress 
-                              value={getStageInfo(doc.processing_stage).progress} 
+                              value={getStageInfo(doc.processing_stage, doc.status).progress} 
                               className="h-1 w-full"
                             />
                           </div>
                         )}
-                        {doc.status === 'failed' && (
+                        {doc.status === 'failed' && !reprocessingId && (
                           <span 
-                            className="text-xs text-destructive truncate block max-w-[180px]" 
+                            className={`text-xs ${getStageInfo(doc.processing_stage, doc.status).color} truncate block max-w-[180px]`}
                             title={doc.error_message || 'Processing failed'}
                           >
-                            {doc.error_message || 'Failed'}
+                            {doc.error_message || getStageInfo(doc.processing_stage, doc.status).label}
                           </span>
                         )}
                         {doc.status === 'completed' && !reprocessingId && (
-                          <span className="text-xs text-green-600">Ready</span>
+                          <span className={`text-xs ${getStageInfo('complete', doc.status).color}`}>
+                            {getStageInfo('complete', doc.status).label}
+                          </span>
                         )}
-                        {doc.status === 'pending' && (
-                          <span className="text-xs text-muted-foreground">Pending</span>
+                        {doc.status === 'pending' && !reprocessingId && (
+                          <span className={`text-xs ${getStageInfo(doc.processing_stage, doc.status).color}`}>
+                            {getStageInfo(doc.processing_stage, doc.status).label}
+                          </span>
                         )}
                       </div>
                       <div className="flex items-center gap-1">
