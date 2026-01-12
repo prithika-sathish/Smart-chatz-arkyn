@@ -52,17 +52,27 @@ const cleanContent = (text: string, removeGreetings = false): string => {
 };
 
 const generateReportTitle = (messages: Message[]): string => {
-  // Try to extract a meaningful title from the first user message
   const firstUserMsg = messages.find(m => m.role === 'user');
-  if (firstUserMsg) {
-    const content = firstUserMsg.content.slice(0, 100);
-    // Extract key topic
-    if (content.length > 50) {
-      return content.slice(0, 50).trim() + '...';
-    }
-    return content;
+  if (!firstUserMsg) return 'Conversation';
+  
+  const content = firstUserMsg.content;
+  
+  // Extract the main topic/question - first sentence
+  const firstSentence = content.split(/[.!?]/)[0].trim();
+  
+  // Clean up common prefixes
+  const cleaned = firstSentence
+    .replace(/^(can you|could you|please|help me|i need|i want to|what is|what are|how do|how can|tell me about)/i, '')
+    .trim();
+  
+  // Capitalize first letter
+  const capitalized = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+  
+  if (capitalized.length > 60) {
+    return capitalized.slice(0, 57).trim() + '...';
   }
-  return 'AI Analysis Report';
+  
+  return capitalized || firstSentence.slice(0, 60) || 'Conversation';
 };
 
 export const ExportPanel = ({ messages, className }: ExportPanelProps) => {
@@ -109,7 +119,7 @@ export const ExportPanel = ({ messages, className }: ExportPanelProps) => {
       
       const children: Paragraph[] = [];
       
-      // Title Page
+      // Title Page - Use content-derived title
       children.push(
         new Paragraph({
           children: [new TextRun({ text: '' })],
@@ -118,9 +128,9 @@ export const ExportPanel = ({ messages, className }: ExportPanelProps) => {
         new Paragraph({
           children: [
             new TextRun({
-              text: 'ANALYSIS REPORT',
+              text: reportTitle.toUpperCase(),
               bold: true,
-              size: 48,
+              size: 44,
               color: '2563eb',
             }),
           ],
@@ -131,35 +141,12 @@ export const ExportPanel = ({ messages, className }: ExportPanelProps) => {
           border: {
             bottom: { color: '2563eb', size: 12, style: BorderStyle.SINGLE, space: 1 },
           },
-          spacing: { after: 800 },
-        }),
-        new Paragraph({
-          children: [
-            new TextRun({
-              text: reportTitle,
-              size: 28,
-              color: '374151',
-            }),
-          ],
-          alignment: AlignmentType.CENTER,
           spacing: { after: 1200 },
         }),
         new Paragraph({
           children: [
             new TextRun({
-              text: `Generated: ${reportDate}`,
-              size: 22,
-              color: '6b7280',
-              italics: true,
-            }),
-          ],
-          alignment: AlignmentType.CENTER,
-          spacing: { after: 200 },
-        }),
-        new Paragraph({
-          children: [
-            new TextRun({
-              text: `Total Exchanges: ${Math.ceil(filteredMessages.length / 2)}`,
+              text: `${reportDate}`,
               size: 22,
               color: '6b7280',
               italics: true,
@@ -170,50 +157,25 @@ export const ExportPanel = ({ messages, className }: ExportPanelProps) => {
         })
       );
 
-      // Content sections
-      let queryCount = 0;
+      // Content sections - flow naturally without QUERY/ANALYSIS labels
       filteredMessages.forEach((m, index) => {
         const isUser = m.role === 'user';
         
-        if (isUser) {
-          queryCount++;
-          // Query section
+        // Add separator between exchanges
+        if (index > 0) {
           children.push(
             new Paragraph({
-              children: [
-                new TextRun({
-                  text: `QUERY ${queryCount}`,
-                  bold: true,
-                  size: 24,
-                  color: '1f2937',
-                }),
-              ],
-              spacing: { before: index > 0 ? 600 : 200, after: 200 },
               border: {
-                bottom: { color: 'e5e7eb', size: 6, style: BorderStyle.SINGLE, space: 4 },
+                bottom: { color: 'e5e7eb', size: 4, style: BorderStyle.SINGLE, space: 8 },
               },
-            })
-          );
-        } else {
-          // Analysis section
-          children.push(
-            new Paragraph({
-              children: [
-                new TextRun({
-                  text: 'ANALYSIS',
-                  bold: true,
-                  size: 24,
-                  color: '2563eb',
-                }),
-              ],
-              spacing: { before: 400, after: 200 },
+              spacing: { before: 400, after: 400 },
             })
           );
         }
 
-        // Content paragraphs
+        // Content paragraphs with subtle role indication via styling
         const content = isUser ? cleanContent(m.content) : cleanContent(m.content, true);
-        content.split('\n').filter(line => line.trim()).forEach(line => {
+        content.split('\n').filter(line => line.trim()).forEach((line, lineIndex) => {
           const isBullet = line.startsWith('• ');
           children.push(
             new Paragraph({
@@ -221,11 +183,12 @@ export const ExportPanel = ({ messages, className }: ExportPanelProps) => {
                 new TextRun({
                   text: line,
                   size: 22,
-                  color: '374151',
+                  color: isUser ? '6b7280' : '374151', // Lighter for user, darker for AI
+                  italics: isUser && lineIndex === 0, // Italicize first line of user message
                 }),
               ],
               spacing: { after: 120, line: 360 },
-              indent: isBullet ? { left: 720 } : undefined,
+              indent: isBullet ? { left: 720 } : (isUser ? { left: 360 } : undefined),
             })
           );
         });
@@ -362,33 +325,24 @@ export const ExportPanel = ({ messages, className }: ExportPanelProps) => {
       const reportTitle = generateReportTitle(messages);
       const filteredMessages = messages.filter(m => m.role !== 'system');
 
-      // Title Page
+      // Title Page - Use content-derived title
       let y = 60;
-      pdf.setFontSize(28);
+      pdf.setFontSize(24);
       pdf.setFont('helvetica', 'bold');
-      pdf.setTextColor(37, 99, 235); // Blue
-      pdf.text('ANALYSIS REPORT', pageWidth / 2, y, { align: 'center' });
+      pdf.setTextColor(37, 99, 235);
+      const titleLines = pdf.splitTextToSize(reportTitle.toUpperCase(), maxWidth - 40);
+      pdf.text(titleLines, pageWidth / 2, y, { align: 'center' });
       
-      y += 10;
+      y += titleLines.length * 10 + 5;
       pdf.setDrawColor(37, 99, 235);
       pdf.setLineWidth(0.5);
       pdf.line(margin + 40, y, pageWidth - margin - 40, y);
       
-      y += 25;
-      pdf.setFontSize(14);
-      pdf.setFont('helvetica', 'normal');
-      pdf.setTextColor(55, 65, 81);
-      const titleLines = pdf.splitTextToSize(reportTitle, maxWidth - 40);
-      pdf.text(titleLines, pageWidth / 2, y, { align: 'center' });
-      
-      y += titleLines.length * 7 + 15;
+      y += 20;
       pdf.setFontSize(11);
       pdf.setTextColor(107, 114, 128);
       pdf.setFont('helvetica', 'italic');
-      pdf.text(`Generated: ${reportDate}`, pageWidth / 2, y, { align: 'center' });
-      
-      y += 8;
-      pdf.text(`Total Exchanges: ${Math.ceil(filteredMessages.length / 2)}`, pageWidth / 2, y, { align: 'center' });
+      pdf.text(reportDate, pageWidth / 2, y, { align: 'center' });
 
       // Start content on new page
       pdf.addPage();
@@ -412,8 +366,7 @@ export const ExportPanel = ({ messages, className }: ExportPanelProps) => {
         pdf.text(`Page ${pageNum} of ${totalPages}`, pageWidth / 2, pageHeight - 10, { align: 'center' });
       };
 
-      let queryCount = 0;
-      
+      // Content - flow naturally without QUERY/ANALYSIS labels
       filteredMessages.forEach((m, index) => {
         const isUser = m.role === 'user';
         
@@ -423,41 +376,28 @@ export const ExportPanel = ({ messages, className }: ExportPanelProps) => {
           y = margin + 10;
         }
 
-        if (isUser) {
-          queryCount++;
-          // Query header
-          pdf.setFontSize(12);
-          pdf.setFont('helvetica', 'bold');
-          pdf.setTextColor(31, 41, 55);
-          pdf.text(`QUERY ${queryCount}`, margin, y);
-          y += 3;
+        // Add separator between exchanges
+        if (index > 0) {
           pdf.setDrawColor(229, 231, 235);
           pdf.setLineWidth(0.3);
-          pdf.line(margin, y, margin + 60, y);
-          y += 8;
-        } else {
-          // Analysis header
-          pdf.setFontSize(12);
-          pdf.setFont('helvetica', 'bold');
-          pdf.setTextColor(37, 99, 235);
-          pdf.text('ANALYSIS', margin, y);
+          pdf.line(margin, y, pageWidth - margin, y);
           y += 10;
         }
 
-        // Content
+        // Content with subtle styling difference
         pdf.setFontSize(11);
-        pdf.setFont('helvetica', 'normal');
-        pdf.setTextColor(55, 65, 81);
+        pdf.setFont('helvetica', isUser ? 'italic' : 'normal');
+        pdf.setTextColor(isUser ? 107 : 55, isUser ? 114 : 65, isUser ? 128 : 81);
         
         const content = isUser ? cleanContent(m.content) : cleanContent(m.content, true);
-        const lines = pdf.splitTextToSize(content, maxWidth);
+        const lines = pdf.splitTextToSize(content, isUser ? maxWidth - 10 : maxWidth);
         
-        lines.forEach((line: string) => {
+        lines.forEach((line: string, lineIndex: number) => {
           if (y > pageHeight - margin - 15) {
             pdf.addPage();
             y = margin + 10;
           }
-          pdf.text(line, margin, y);
+          pdf.text(line, isUser ? margin + 5 : margin, y);
           y += 6;
         });
 
