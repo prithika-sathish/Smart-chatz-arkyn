@@ -257,6 +257,51 @@ export type Database = {
           },
         ]
       }
+      folder_memory: {
+        Row: {
+          category: string
+          chat_id: string
+          content: string
+          content_fts: unknown
+          created_at: string
+          folder_id: string
+          id: string
+          metadata: Json | null
+          model: string | null
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          category?: string
+          chat_id: string
+          content: string
+          content_fts?: unknown
+          created_at?: string
+          folder_id: string
+          id?: string
+          metadata?: Json | null
+          model?: string | null
+          title: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          category?: string
+          chat_id?: string
+          content?: string
+          content_fts?: unknown
+          created_at?: string
+          folder_id?: string
+          id?: string
+          metadata?: Json | null
+          model?: string | null
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       folders: {
         Row: {
           created_at: string

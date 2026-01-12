@@ -245,6 +245,59 @@ async function fetchDocumentContext(
   return { context: finalContext, chunkIds };
 }
 
+// Fetch folder memory - user-pinned important information from previous chats
+async function fetchFolderMemory(
+  supabase: any,
+  userId: string,
+  folderId: string,
+  userQuery: string
+): Promise<string> {
+  const keywords = extractKeywords(userQuery);
+  
+  if (keywords.length === 0) {
+    // If no keywords, get recent memories
+    const { data: memories, error } = await supabase
+      .from('folder_memory')
+      .select('category, title, content, model, created_at')
+      .eq('folder_id', folderId)
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(8);
+    
+    if (error || !memories?.length) {
+      console.log('[fetchFolderMemory] No memories found or error:', error);
+      return '';
+    }
+    
+    console.log(`[fetchFolderMemory] Found ${memories.length} recent memories`);
+    return memories.map((m: any) => 
+      `[${m.category.toUpperCase()}] ${m.title}: ${m.content}`
+    ).join('\n\n');
+  }
+  
+  // Search folder memory with relevance
+  const searchQuery = keywords.join(' | ');
+  const { data: memories, error } = await supabase
+    .from('folder_memory')
+    .select('category, title, content, model, created_at')
+    .eq('folder_id', folderId)
+    .eq('user_id', userId)
+    .textSearch('content_fts', searchQuery, { type: 'websearch' })
+    .order('created_at', { ascending: false })
+    .limit(10);
+  
+  if (error || !memories?.length) {
+    console.log('[fetchFolderMemory] No matching memories found or error:', error);
+    return '';
+  }
+  
+  console.log(`[fetchFolderMemory] Found ${memories.length} relevant memories`);
+  
+  return memories.map((m: any) => 
+    `[${m.category.toUpperCase()}] ${m.title}: ${m.content}`
+  ).join('\n\n');
+}
+
 async function streamOpenAI(
   messages: Message[],
   model: string,
@@ -691,6 +744,12 @@ serve(async (req) => {
       latestUserMessage
     );
 
+    // Fetch folder memory (pinned insights from previous chats)
+    let folderMemoryContext = '';
+    if (folderId) {
+      folderMemoryContext = await fetchFolderMemory(supabase, user.id, folderId, latestUserMessage);
+    }
+
     let systemPrompt = `You are a helpful AI assistant. Be concise, accurate, and friendly.
 
 CRITICAL FORMATTING RULES - YOU MUST FOLLOW THESE EXACTLY:
@@ -714,6 +773,11 @@ DO NOT format text. Just write naturally.`;
       } else if (specificTask !== latestUserMessage) {
         systemPrompt += `\n\nIMPORTANT: The user assigned you a SPECIFIC task. Focus ONLY on this task: "${specificTask}"\n\nDo NOT perform any tasks that were assigned to other AI models. Only respond to YOUR specific assignment.`;
       }
+    }
+
+    // Add folder memory context (from previous chats in this folder)
+    if (folderMemoryContext) {
+      systemPrompt += `\n\n=== FOLDER MEMORY (Important information from previous conversations in this project) ===\n${folderMemoryContext}\n\nYou can reference this information when the user asks about previous discussions or related topics.`;
     }
 
     if (documentContext) {

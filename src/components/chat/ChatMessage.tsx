@@ -1,6 +1,6 @@
 import { useState, memo } from 'react';
 import { motion } from 'framer-motion';
-import { User, Bot, RefreshCw, Copy, Check } from 'lucide-react';
+import { User, Bot, RefreshCw, Copy, Check, Pin } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { getModelById } from '@/lib/models';
@@ -17,6 +17,7 @@ interface ChatMessageProps {
   createdAt: string;
   isStreaming?: boolean;
   onRegenerate?: (messageId: string, model: string) => void;
+  onPin?: (content: string, model?: string) => void;
   currentModel: string;
   isRegenerating?: boolean;
 }
@@ -30,6 +31,7 @@ export const ChatMessage = memo(({
   createdAt,
   isStreaming,
   onRegenerate,
+  onPin,
   currentModel,
   isRegenerating,
 }: ChatMessageProps) => {
@@ -178,6 +180,19 @@ export const ChatMessage = memo(({
               model={model}
               createdAt={createdAt}
             />
+
+            {onPin && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => onPin(content, model)}
+                className="h-7 px-2 text-xs rounded-lg"
+                title="Pin to folder memory"
+              >
+                <Pin className="h-3 w-3 mr-1" />
+                Pin
+              </Button>
+            )}
           </div>
         )}
       </div>
