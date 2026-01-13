@@ -51,3 +51,6 @@ verify_jwt = false
 
 [functions.generate-query-embedding]
 verify_jwt = false
+
+[functions.backfill-embeddings]
+verify_jwt = false

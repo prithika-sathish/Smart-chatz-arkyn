@@ -22,6 +22,7 @@ export const useChat = (chatId: string, folderId: string) => {
   const [isLoading, setIsLoading] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamingModels, setStreamingModels] = useState<string[]>([]);
+  const [isExtractingMemory, setIsExtractingMemory] = useState(false);
   const abortControllersRef = useRef<Map<string, AbortController>>(new Map());
   const regeneratingIdRef = useRef<string | null>(null);
 
@@ -35,7 +36,8 @@ export const useChat = (chatId: string, folderId: string) => {
   ) => {
     if (!session?.access_token) return;
     
-    // Fire and forget - don't await
+    // Fire and forget - but track state for UI
+    setIsExtractingMemory(true);
     fetch(EXTRACT_MEMORY_URL, {
       method: 'POST',
       headers: {
@@ -57,6 +59,8 @@ export const useChat = (chatId: string, folderId: string) => {
       }
     }).catch(err => {
       console.log('[useChat] Memory extraction error (non-critical):', err);
+    }).finally(() => {
+      setIsExtractingMemory(false);
     });
   }, [session?.access_token]);
 
@@ -462,6 +466,7 @@ export const useChat = (chatId: string, folderId: string) => {
     isLoading,
     isStreaming,
     streamingModels,
+    isExtractingMemory,
     loadMessages,
     sendMessage,
     regenerate,

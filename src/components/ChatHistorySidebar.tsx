@@ -306,40 +306,54 @@ function FolderItem({
   return (
     <SidebarMenuItem>
       <Collapsible open={expanded} onOpenChange={onToggle}>
-        <CollapsibleTrigger asChild>
-          <div
-            className={cn(
-              "flex items-center gap-2 px-3 py-2 rounded-lg cursor-pointer group",
-              "hover:bg-muted/50 transition-colors",
-              isCurrentFolder && !currentChatId && "bg-muted text-primary"
-            )}
+        <div
+          className={cn(
+            "flex items-center gap-1 px-2 py-2 rounded-lg group",
+            "hover:bg-muted/50 transition-colors",
+            isCurrentFolder && !currentChatId && "bg-muted text-primary"
+          )}
+        >
+          {/* Chevron toggle - expands/collapses folder */}
+          <CollapsibleTrigger asChild>
+            <button
+              className="p-1 hover:bg-muted rounded-md transition-colors"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <ChevronRight
+                className={cn(
+                  "h-3 w-3 shrink-0 text-muted-foreground transition-transform",
+                  expanded && "rotate-90"
+                )}
+              />
+            </button>
+          </CollapsibleTrigger>
+          
+          {/* Folder name - navigates to folder view */}
+          <button
+            onClick={() => navigate(`/folder/${folder.id}`)}
+            className="flex items-center gap-2 flex-1 min-w-0 text-left"
           >
-            <ChevronRight
-              className={cn(
-                "h-3 w-3 shrink-0 text-muted-foreground transition-transform",
-                expanded && "rotate-90"
-              )}
-            />
             <Folder className="h-4 w-4 shrink-0 text-muted-foreground group-hover:text-foreground" />
             <span className="flex-1 truncate text-sm">{folder.name}</span>
-            {folder.chats.length > 0 && (
-              <span className="text-xs text-muted-foreground">
-                {folder.chats.length}
-              </span>
-            )}
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"
-              onClick={(e) => {
-                e.stopPropagation();
-                onNewChat();
-              }}
-            >
-              <Plus className="h-3 w-3" />
-            </Button>
-          </div>
-        </CollapsibleTrigger>
+          </button>
+          
+          {folder.chats.length > 0 && (
+            <span className="text-xs text-muted-foreground">
+              {folder.chats.length}
+            </span>
+          )}
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"
+            onClick={(e) => {
+              e.stopPropagation();
+              onNewChat();
+            }}
+          >
+            <Plus className="h-3 w-3" />
+          </Button>
+        </div>
         <CollapsibleContent>
           <AnimatePresence>
             {expanded && (

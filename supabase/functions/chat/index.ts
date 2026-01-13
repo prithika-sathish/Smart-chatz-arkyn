@@ -204,7 +204,8 @@ async function fetchDocumentContextSemantic(
           contexts.push('=== Folder Documents (Most Relevant) ===');
           for (const chunk of folderChunks) {
             if (chunkIds.length >= MAX_CHUNKS || totalChars >= MAX_CONTEXT_CHARS) break;
-            const text = `[${chunk.document_name}] (relevance: ${Math.round(chunk.similarity * 100)}%): ${chunk.content}`;
+            const pageInfo = chunk.page_number ? ` - Page ${chunk.page_number}` : '';
+            const text = `[${chunk.document_name}${pageInfo}] (relevance: ${Math.round(chunk.similarity * 100)}%): ${chunk.content}`;
             contexts.push(text);
             chunkIds.push(chunk.id);
             totalChars += text.length;
@@ -215,7 +216,8 @@ async function fetchDocumentContextSemantic(
           contexts.push('=== Chat Documents (Most Relevant) ===');
           for (const chunk of chatChunks) {
             if (chunkIds.length >= MAX_CHUNKS || totalChars >= MAX_CONTEXT_CHARS) break;
-            const text = `[${chunk.document_name}] (relevance: ${Math.round(chunk.similarity * 100)}%): ${chunk.content}`;
+            const pageInfo = chunk.page_number ? ` - Page ${chunk.page_number}` : '';
+            const text = `[${chunk.document_name}${pageInfo}] (relevance: ${Math.round(chunk.similarity * 100)}%): ${chunk.content}`;
             contexts.push(text);
             chunkIds.push(chunk.id);
             totalChars += text.length;

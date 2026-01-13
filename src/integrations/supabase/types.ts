@@ -23,6 +23,7 @@ export type Database = {
           created_at: string
           embedding: string | null
           id: string
+          page_number: number | null
           user_id: string
         }
         Insert: {
@@ -33,6 +34,7 @@ export type Database = {
           created_at?: string
           embedding?: string | null
           id?: string
+          page_number?: number | null
           user_id: string
         }
         Update: {
@@ -43,6 +45,7 @@ export type Database = {
           created_at?: string
           embedding?: string | null
           id?: string
+          page_number?: number | null
           user_id?: string
         }
         Relationships: [
@@ -165,6 +168,7 @@ export type Database = {
           embedding: string | null
           folder_id: string
           id: string
+          page_number: number | null
           user_id: string
         }
         Insert: {
@@ -175,6 +179,7 @@ export type Database = {
           embedding?: string | null
           folder_id: string
           id?: string
+          page_number?: number | null
           user_id: string
         }
         Update: {
@@ -185,6 +190,7 @@ export type Database = {
           embedding?: string | null
           folder_id?: string
           id?: string
+          page_number?: number | null
           user_id?: string
         }
         Relationships: [

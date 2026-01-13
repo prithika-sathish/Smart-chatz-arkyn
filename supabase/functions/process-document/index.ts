@@ -13,8 +13,8 @@ const MAX_FILE_SIZE = 15 * 1024 * 1024; // 15MB
 const MIN_TEXT_LENGTH = 100; // Minimum characters for valid extraction
 const CHUNK_BATCH_SIZE = 20; // Process chunks in parallel batches
 
-// Fast local PDF extraction using unpdf (Deno-compatible)
-async function extractTextFromPdfFast(fileData: Blob): Promise<string | null> {
+// Fast local PDF extraction using unpdf (Deno-compatible) - returns pages separately
+async function extractTextFromPdfFast(fileData: Blob): Promise<{ pages: string[], totalPages: number } | null> {
   try {
     console.log('Attempting fast local PDF extraction with unpdf...');
     const startTime = Date.now();
@@ -22,13 +22,13 @@ async function extractTextFromPdfFast(fileData: Blob): Promise<string | null> {
     
     const { text, totalPages } = await extractText(new Uint8Array(arrayBuffer));
     
-    // unpdf returns text as array of strings (one per page), join them
-    const fullText = Array.isArray(text) ? text.join('\n\n') : String(text);
-    const trimmedText = fullText.trim();
+    // unpdf returns text as array of strings (one per page)
+    const pages = Array.isArray(text) ? text.map(t => String(t).trim()) : [String(text).trim()];
+    const totalChars = pages.reduce((sum, p) => sum + p.length, 0);
     
-    if (trimmedText.length > MIN_TEXT_LENGTH) {
-      console.log(`Fast PDF extraction successful in ${Date.now() - startTime}ms, extracted ${trimmedText.length} characters from ${totalPages} pages`);
-      return trimmedText;
+    if (totalChars > MIN_TEXT_LENGTH) {
+      console.log(`Fast PDF extraction successful in ${Date.now() - startTime}ms, extracted ${totalChars} characters from ${totalPages} pages`);
+      return { pages, totalPages };
     }
     
     console.log('Fast extraction returned insufficient text, falling back to AI...');
@@ -129,6 +129,12 @@ async function extractTextWithOpenAI(fileData: Blob, fileName: string): Promise<
   return extractedText;
 }
 
+// Split text into chunks, tracking page numbers
+interface ChunkWithPage {
+  content: string;
+  pageNumber: number | null;
+}
+
 function splitIntoChunks(text: string, chunkSize = 2000, overlap = 200): string[] {
   const chunks: string[] = [];
   
@@ -136,6 +142,25 @@ function splitIntoChunks(text: string, chunkSize = 2000, overlap = 200): string[
     const chunk = text.slice(i, i + chunkSize);
     if (chunk.trim().length > 0) {
       chunks.push(chunk);
+    }
+  }
+  
+  return chunks;
+}
+
+function splitPagesIntoChunksWithPageNumbers(pages: string[], chunkSize = 2000, overlap = 200): ChunkWithPage[] {
+  const chunks: ChunkWithPage[] = [];
+  
+  for (let pageIndex = 0; pageIndex < pages.length; pageIndex++) {
+    const pageText = pages[pageIndex];
+    const pageNumber = pageIndex + 1;
+    
+    // Split this page's text into chunks
+    for (let i = 0; i < pageText.length; i += (chunkSize - overlap)) {
+      const chunk = pageText.slice(i, i + chunkSize);
+      if (chunk.trim().length > 0) {
+        chunks.push({ content: chunk, pageNumber });
+      }
     }
   }
   
@@ -225,6 +250,7 @@ serve(async (req) => {
     // Extract text based on file type
     let textContent = '';
     let extractionMethod = 'unknown';
+    let pagesData: string[] | null = null;
     const fileType = doc.file_type?.toLowerCase() || '';
     const fileName = doc.name?.toLowerCase() || '';
     
@@ -239,10 +265,11 @@ serve(async (req) => {
         extractionMethod = 'direct';
         console.log('Extracted text file, length:', textContent.length);
       } else if (isPdf) {
-        // Try fast local extraction first, fall back to AI if needed
-        const fastText = await extractTextFromPdfFast(fileData);
-        if (fastText) {
-          textContent = fastText;
+        // Try fast local extraction first (returns pages separately), fall back to AI if needed
+        const fastResult = await extractTextFromPdfFast(fileData);
+        if (fastResult) {
+          pagesData = fastResult.pages;
+          textContent = fastResult.pages.join('\n\n');
           extractionMethod = 'unpdf';
         } else {
           textContent = await extractTextWithOpenAI(fileData, doc.name);
@@ -302,9 +329,36 @@ serve(async (req) => {
     // Update stage to chunking
     await supabase.from('documents').update({ processing_stage: 'chunking' }).eq('id', documentId);
 
-    // Split into chunks (2000 chars with 200 overlap)
-    const chunks = splitIntoChunks(textContent);
-    console.log('Created', chunks.length, 'chunks from', textContent.length, 'characters');
+    // Split into chunks with page numbers if available
+    let chunkInserts: { document_id: string; folder_id: string; user_id: string; content: string; chunk_index: number; page_number: number | null }[];
+    
+    if (pagesData) {
+      // PDF with page data - use page-aware chunking
+      const chunksWithPages = splitPagesIntoChunksWithPageNumbers(pagesData);
+      console.log('Created', chunksWithPages.length, 'chunks with page numbers from', textContent.length, 'characters');
+      
+      chunkInserts = chunksWithPages.map((chunk, index) => ({
+        document_id: documentId,
+        folder_id: doc.folder_id,
+        user_id: user.id,
+        content: chunk.content,
+        chunk_index: index,
+        page_number: chunk.pageNumber,
+      }));
+    } else {
+      // Non-PDF or OpenAI extraction - no page numbers
+      const chunks = splitIntoChunks(textContent);
+      console.log('Created', chunks.length, 'chunks from', textContent.length, 'characters');
+      
+      chunkInserts = chunks.map((content, index) => ({
+        document_id: documentId,
+        folder_id: doc.folder_id,
+        user_id: user.id,
+        content,
+        chunk_index: index,
+        page_number: null,
+      }));
+    }
 
     // Delete existing chunks for this document (in case of reprocessing)
     const { error: deleteError } = await supabase
@@ -315,15 +369,6 @@ serve(async (req) => {
     if (deleteError) {
       console.error('Error deleting old chunks:', deleteError);
     }
-
-    // Prepare chunk inserts - include folder_id for folder-level context
-    const chunkInserts = chunks.map((content, index) => ({
-      document_id: documentId,
-      folder_id: doc.folder_id,
-      user_id: user.id,
-      content,
-      chunk_index: index,
-    }));
 
     // Insert chunks in parallel batches for faster processing
     const insertStartTime = Date.now();
@@ -352,7 +397,7 @@ serve(async (req) => {
         insertedChunkIds.push(...insertedData.map(d => d.id));
       }
     }
-    console.log(`Inserted ${chunks.length} chunks in ${Date.now() - insertStartTime}ms`);
+    console.log(`Inserted ${chunkInserts.length} chunks in ${Date.now() - insertStartTime}ms`);
 
     // Update stage to embedding generation
     await supabase.from('documents').update({ processing_stage: 'embedding' }).eq('id', documentId);
@@ -387,11 +432,11 @@ serve(async (req) => {
       .update({ status: 'completed', processing_stage: 'complete' })
       .eq('id', documentId);
 
-    console.log(`Successfully processed folder document ${doc.name}: ${chunks.length} chunks created using ${extractionMethod}`);
+    console.log(`Successfully processed folder document ${doc.name}: ${chunkInserts.length} chunks created using ${extractionMethod}`);
 
     return new Response(JSON.stringify({ 
       success: true, 
-      chunks: chunks.length,
+      chunks: chunkInserts.length,
       method: extractionMethod 
     }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },

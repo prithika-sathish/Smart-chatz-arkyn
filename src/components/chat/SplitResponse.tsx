@@ -1,6 +1,6 @@
 import { motion, AnimatePresence } from 'framer-motion';
-import { Bot, Copy, Check, RefreshCw, Link2, Unlink2, Maximize2, Minimize2 } from 'lucide-react';
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { Bot, Copy, Check, RefreshCw, Maximize2, Minimize2 } from 'lucide-react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { getModelById } from '@/lib/models';
 import { cn } from '@/lib/utils';
@@ -28,70 +28,13 @@ export const SplitResponse = ({
   createdAt,
 }: SplitResponseProps) => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [syncScroll, setSyncScroll] = useState(true);
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const scrollRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const scrollLockRef = useRef(false);
-  const rafIdRef = useRef<number | null>(null);
-  const unlockTimeoutRef = useRef<number | null>(null);
-
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      if (rafIdRef.current) cancelAnimationFrame(rafIdRef.current);
-      if (unlockTimeoutRef.current) clearTimeout(unlockTimeoutRef.current);
-    };
-  }, []);
 
   const copyToClipboard = async (id: string, content: string) => {
     await navigator.clipboard.writeText(content);
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
   };
-
-  // Robust scroll sync using requestAnimationFrame to prevent feedback loops
-  const handleScroll = useCallback((sourceIndex: number) => {
-    // If sync is off or we're currently syncing, ignore
-    if (!syncScroll || scrollLockRef.current) return;
-    
-    // Cancel any pending animation frame
-    if (rafIdRef.current) {
-      cancelAnimationFrame(rafIdRef.current);
-    }
-    
-    rafIdRef.current = requestAnimationFrame(() => {
-      const source = scrollRefs.current[sourceIndex];
-      if (!source) return;
-      
-      const maxScroll = source.scrollHeight - source.clientHeight;
-      if (maxScroll <= 0) return;
-      
-      const percentage = source.scrollTop / maxScroll;
-      
-      // Lock to prevent feedback loop
-      scrollLockRef.current = true;
-      
-      // Clear existing unlock timeout
-      if (unlockTimeoutRef.current) {
-        clearTimeout(unlockTimeoutRef.current);
-      }
-      
-      // Apply scroll to other panes
-      scrollRefs.current.forEach((target, i) => {
-        if (i !== sourceIndex && target) {
-          const targetMaxScroll = target.scrollHeight - target.clientHeight;
-          if (targetMaxScroll > 0) {
-            target.scrollTop = Math.round(percentage * targetMaxScroll);
-          }
-        }
-      });
-      
-      // Unlock after 300ms - long enough for all scroll events to settle
-      unlockTimeoutRef.current = window.setTimeout(() => {
-        scrollLockRef.current = false;
-      }, 300);
-    });
-  }, [syncScroll]);
 
   const toggleExpand = (id: string) => {
     setExpandedId(prev => prev === id ? null : id);
@@ -108,35 +51,6 @@ export const SplitResponse = ({
       transition={{ duration: 0.2 }}
       className="w-full"
     >
-      {/* Sync Toggle Header */}
-      <div className="flex items-center justify-end gap-2 mb-2">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setSyncScroll(!syncScroll)}
-              className={cn(
-                "h-7 px-2 text-xs gap-1.5 rounded-lg transition-all",
-                syncScroll 
-                  ? "text-primary bg-primary/10 hover:bg-primary/20" 
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              {syncScroll ? (
-                <Link2 className="h-3.5 w-3.5" />
-              ) : (
-                <Unlink2 className="h-3.5 w-3.5" />
-              )}
-              {syncScroll ? 'Synced' : 'Independent'}
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="left">
-            <p>{syncScroll ? 'Click to scroll independently' : 'Click to sync scrolling'}</p>
-          </TooltipContent>
-        </Tooltip>
-      </div>
-
       {/* Split View Container */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {responses.map((response, index) => {
@@ -195,26 +109,23 @@ export const SplitResponse = ({
                 </div>
               </div>
 
-              {/* Content */}
+              {/* Content - Independent scrolling per pane */}
               <AnimatePresence mode="wait">
                 <motion.div
-                  ref={(el) => { scrollRefs.current[index] = el; }}
-                  onScroll={() => handleScroll(index)}
                   initial={false}
                   animate={{ 
                     maxHeight: isExpanded ? '80vh' : 400,
                   }}
                   transition={{ duration: 0.3, ease: 'easeInOut' }}
                   className={cn(
-                    "flex-1 p-3 overflow-y-auto scrollbar-thin",
-                    "scroll-smooth"
+                    "flex-1 p-3 overflow-y-auto scrollbar-thin"
                   )}
                   style={{ minHeight: 200 }}
                 >
                   <div className="text-sm leading-relaxed">
                     <MarkdownRenderer content={response.content} />
-                    {response.isStreaming && (
-                      <span className="inline-block w-1.5 h-4 bg-primary animate-typing ml-0.5 rounded-sm" />
+                    {response.isStreaming && response.content.length > 0 && (
+                      <span className="inline-block w-1.5 h-4 bg-primary animate-pulse ml-0.5 rounded-sm" />
                     )}
                   </div>
                 </motion.div>
