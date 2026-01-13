@@ -10,6 +10,7 @@ import {
   Settings,
   Sparkles,
   Home,
+  Clock,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -32,7 +33,7 @@ import {
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useAllChats, FolderWithChats } from '@/hooks/useAllChats';
+import { useAllChats, FolderWithChats, ChatWithFolder, GroupedHistoryChats } from '@/hooks/useAllChats';
 import { useFolders } from '@/hooks/useFolders';
 import { useChats } from '@/hooks/useChats';
 import { cn } from '@/lib/utils';
@@ -47,11 +48,12 @@ export function ChatHistorySidebar() {
   const { state } = useSidebar();
   const collapsed = state === 'collapsed';
   
-  const { foldersWithChats, loading, loadAll, searchQuery, setSearchQuery } = useAllChats();
+  const { foldersWithChats, historyChats, loading, loadAll, searchQuery, setSearchQuery } = useAllChats();
   const { createFolder } = useFolders();
   const { createChat } = useChats(folderId || '');
   
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
+  const [historyExpanded, setHistoryExpanded] = useState(true);
   const [newFolderDialogOpen, setNewFolderDialogOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
 
@@ -108,6 +110,8 @@ export function ChatHistorySidebar() {
 
   const isActive = (path: string) => location.pathname === path;
   const isChatActive = (id: string) => chatId === id;
+
+  const hasHistoryChats = historyChats.today.length > 0 || historyChats.thisWeek.length > 0 || historyChats.earlier.length > 0;
 
   return (
     <Sidebar
@@ -223,6 +227,50 @@ export function ChatHistorySidebar() {
             )}
           </SidebarGroupContent>
         </SidebarGroup>
+
+        {/* History Section - Chats without folders */}
+        {hasHistoryChats && (
+          <SidebarGroup className="border-t border-border/30 pt-2">
+            {!collapsed && (
+              <Collapsible open={historyExpanded} onOpenChange={setHistoryExpanded}>
+                <CollapsibleTrigger asChild>
+                  <SidebarGroupLabel className="text-xs text-muted-foreground px-3 py-2 flex items-center justify-between cursor-pointer hover:text-foreground transition-colors">
+                    <div className="flex items-center gap-2">
+                      <Clock className="h-3 w-3" />
+                      <span>History</span>
+                    </div>
+                    <ChevronRight className={cn(
+                      "h-3 w-3 transition-transform",
+                      historyExpanded && "rotate-90"
+                    )} />
+                  </SidebarGroupLabel>
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <SidebarGroupContent>
+                    <SidebarMenu>
+                      <HistorySection
+                        chats={historyChats}
+                        currentChatId={chatId}
+                        collapsed={collapsed}
+                      />
+                    </SidebarMenu>
+                  </SidebarGroupContent>
+                </CollapsibleContent>
+              </Collapsible>
+            )}
+            {collapsed && (
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton className="flex items-center justify-center">
+                      <Clock className="h-4 w-4" />
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                </SidebarMenu>
+              </SidebarGroupContent>
+            )}
+          </SidebarGroup>
+        )}
       </SidebarContent>
 
       {/* Footer */}
@@ -265,6 +313,76 @@ export function ChatHistorySidebar() {
         </DialogContent>
       </Dialog>
     </Sidebar>
+  );
+}
+
+// History Section Component
+interface HistorySectionProps {
+  chats: GroupedHistoryChats;
+  currentChatId?: string;
+  collapsed: boolean;
+}
+
+function HistorySection({ chats, currentChatId, collapsed }: HistorySectionProps) {
+  const navigate = useNavigate();
+
+  if (collapsed) return null;
+
+  const renderChatItem = (chat: ChatWithFolder) => (
+    <SidebarMenuItem key={chat.id}>
+      <SidebarMenuButton asChild>
+        <button
+          onClick={() => navigate(`/chat/${chat.id}`)}
+          className={cn(
+            "flex items-center gap-2 w-full px-3 py-1.5 rounded-md text-left text-sm",
+            "hover:bg-muted/50 transition-colors",
+            currentChatId === chat.id && "bg-primary/10 text-primary font-medium"
+          )}
+        >
+          <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate flex-1">{chat.title}</span>
+        </button>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+
+  return (
+    <>
+      {/* Today */}
+      {chats.today.length > 0 && (
+        <>
+          <div className="text-xs text-muted-foreground/70 px-3 py-1.5 font-medium">
+            Today
+          </div>
+          {chats.today.map(renderChatItem)}
+        </>
+      )}
+
+      {/* This Week */}
+      {chats.thisWeek.length > 0 && (
+        <>
+          <div className="text-xs text-muted-foreground/70 px-3 py-1.5 mt-2 font-medium">
+            This Week
+          </div>
+          {chats.thisWeek.map(renderChatItem)}
+        </>
+      )}
+
+      {/* Earlier */}
+      {chats.earlier.length > 0 && (
+        <>
+          <div className="text-xs text-muted-foreground/70 px-3 py-1.5 mt-2 font-medium">
+            Earlier
+          </div>
+          {chats.earlier.slice(0, 10).map(renderChatItem)}
+          {chats.earlier.length > 10 && (
+            <div className="text-xs text-muted-foreground/50 px-3 py-1 text-center">
+              +{chats.earlier.length - 10} more
+            </div>
+          )}
+        </>
+      )}
+    </>
   );
 }
 

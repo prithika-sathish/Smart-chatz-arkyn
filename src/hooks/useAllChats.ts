@@ -1,10 +1,11 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useMemo } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { startOfDay, subDays } from 'date-fns';
 
 export interface ChatWithFolder {
   id: string;
-  folder_id: string;
+  folder_id: string | null;
   folder_name: string;
   title: string;
   default_model: string | null;
@@ -21,12 +22,35 @@ export interface FolderWithChats {
   chats: ChatWithFolder[];
 }
 
+export interface GroupedHistoryChats {
+  today: ChatWithFolder[];
+  thisWeek: ChatWithFolder[];
+  earlier: ChatWithFolder[];
+}
+
 export const useAllChats = () => {
   const { user } = useAuth();
   const [foldersWithChats, setFoldersWithChats] = useState<FolderWithChats[]>([]);
   const [allChats, setAllChats] = useState<ChatWithFolder[]>([]);
+  const [historyChats, setHistoryChats] = useState<ChatWithFolder[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Group chats by time period
+  const groupChatsByTime = useCallback((chats: ChatWithFolder[]): GroupedHistoryChats => {
+    const now = new Date();
+    const today = startOfDay(now);
+    const weekAgo = subDays(today, 7);
+
+    return {
+      today: chats.filter(c => new Date(c.updated_at) >= today),
+      thisWeek: chats.filter(c => {
+        const d = new Date(c.updated_at);
+        return d >= weekAgo && d < today;
+      }),
+      earlier: chats.filter(c => new Date(c.updated_at) < weekAgo),
+    };
+  }, []);
 
   const loadAll = useCallback(async () => {
     if (!user) {
@@ -67,12 +91,16 @@ export const useAllChats = () => {
       // Map chats with folder names
       const chatsWithFolders: ChatWithFolder[] = (chats || []).map(chat => ({
         ...chat,
-        folder_name: folderMap.get(chat.folder_id) || 'Unknown',
+        folder_name: chat.folder_id ? (folderMap.get(chat.folder_id) || 'Unknown') : 'History',
       }));
 
       setAllChats(chatsWithFolders);
 
-      // Group chats by folder
+      // Separate chats without folders (History)
+      const unorganizedChats = chatsWithFolders.filter(c => !c.folder_id);
+      setHistoryChats(unorganizedChats);
+
+      // Group chats by folder (only those with folder_id)
       const foldersWithChats: FolderWithChats[] = (folders || []).map(folder => ({
         ...folder,
         chats: chatsWithFolders.filter(c => c.folder_id === folder.id),
@@ -141,9 +169,20 @@ export const useAllChats = () => {
       )
     : allChats;
 
+  // Filter and group history chats
+  const filteredHistoryChats = useMemo(() => {
+    const filtered = searchQuery.trim()
+      ? historyChats.filter(chat =>
+          chat.title.toLowerCase().includes(searchQuery.toLowerCase())
+        )
+      : historyChats;
+    return groupChatsByTime(filtered);
+  }, [historyChats, searchQuery, groupChatsByTime]);
+
   return {
     foldersWithChats: filteredFolders,
     allChats: filteredChats,
+    historyChats: filteredHistoryChats,
     loading,
     loadAll,
     searchQuery,

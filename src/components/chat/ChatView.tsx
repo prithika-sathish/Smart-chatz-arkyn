@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { FileText, Sparkles } from 'lucide-react';
+import { FileText, Sparkles, ChevronDown, Pencil, FolderInput, Trash2 } from 'lucide-react';
 import { ChatMessage } from './ChatMessage';
 import { ChatInput } from './ChatInput';
 import { ChatDocumentsList } from './ChatDocumentsList';
 import { SplitResponse } from './SplitResponse';
 import { EmptyState } from './EmptyState';
 import { PinMessageDialog } from './PinMessageDialog';
+import { MoveToFolderDialog } from './MoveToFolderDialog';
 import { DropZone } from '@/components/DropZone';
 import { FolderMemoryPanel } from '@/components/FolderMemoryPanel';
 import { useChat, Message } from '@/hooks/useChat';
 import { useFolderMemory, MemoryCategory } from '@/hooks/useFolderMemory';
+import { useAllChats } from '@/hooks/useAllChats';
 import { Skeleton } from '@/components/ui/skeleton';
 import { UserMenu } from '@/components/UserMenu';
 import { TokenUsageMeter } from '@/components/TokenUsageMeter';
@@ -23,6 +25,23 @@ import { DEFAULT_MODEL } from '@/lib/models';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { DocumentProcessingProgress } from './DocumentProcessingProgress';
 import { AIProcessingIndicator } from './AIProcessingIndicator';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 
 interface ChatDocument {
   id: string;
@@ -33,7 +52,7 @@ interface ChatDocument {
 }
 
 export const ChatView = () => {
-  const { folderId, chatId } = useParams<{ folderId: string; chatId: string }>();
+  const { folderId, chatId } = useParams<{ folderId?: string; chatId: string }>();
   const navigate = useNavigate();
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const [selectedModels, setSelectedModels] = useState<string[]>([DEFAULT_MODEL]);
@@ -42,7 +61,14 @@ export const ChatView = () => {
   const [suggestedPrompt, setSuggestedPrompt] = useState<string | null>(null);
   const [pinDialogOpen, setPinDialogOpen] = useState(false);
   const [pinContent, setPinContent] = useState({ content: '', model: '' });
+  const [chatTitle, setChatTitle] = useState('Chat');
+  const [currentFolderId, setCurrentFolderId] = useState<string | null>(folderId || null);
+  const [moveDialogOpen, setMoveDialogOpen] = useState(false);
+  const [renameDialogOpen, setRenameDialogOpen] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
   const { user } = useAuth();
+  const { loadAll } = useAllChats();
 
   const { pinMessage, memories } = useFolderMemory(folderId);
 
@@ -70,6 +96,24 @@ export const ChatView = () => {
       .order('created_at', { ascending: false });
     if (data) setChatDocs(data);
   }, [chatId, user]);
+
+  // Load chat title and folder_id
+  useEffect(() => {
+    if (chatId) {
+      supabase
+        .from('chats')
+        .select('title, folder_id')
+        .eq('id', chatId)
+        .single()
+        .then(({ data }) => {
+          if (data) {
+            setChatTitle(data.title);
+            setCurrentFolderId(data.folder_id);
+            setNewTitle(data.title);
+          }
+        });
+    }
+  }, [chatId]);
 
   useEffect(() => {
     if (chatId) {
@@ -237,6 +281,48 @@ export const ChatView = () => {
     await pinMessage(chatId, content, pinContent.model || null, category, title);
   };
 
+  const handleRenameChat = async () => {
+    if (!chatId || !newTitle.trim()) return;
+    
+    const { error } = await supabase
+      .from('chats')
+      .update({ title: newTitle.trim() })
+      .eq('id', chatId);
+
+    if (error) {
+      toast.error('Failed to rename chat');
+      return;
+    }
+
+    setChatTitle(newTitle.trim());
+    setRenameDialogOpen(false);
+    loadAll();
+    toast.success('Chat renamed');
+  };
+
+  const handleDeleteChat = async () => {
+    if (!chatId) return;
+    
+    const { error } = await supabase
+      .from('chats')
+      .delete()
+      .eq('id', chatId);
+
+    if (error) {
+      toast.error('Failed to delete chat');
+      return;
+    }
+
+    toast.success('Chat deleted');
+    loadAll();
+    navigate('/');
+  };
+
+  const handleMoved = () => {
+    loadAll();
+    // Navigate to the new location if moved to a folder
+  };
+
   // Group messages for split view rendering - use parent_message_id for proper linking
   const groupedMessages = (): { userMessage?: Message; responses: Message[] }[] => {
     const groups: { userMessage?: Message; responses: Message[] }[] = [];
@@ -308,7 +394,35 @@ export const ChatView = () => {
                 <div className="flex items-center justify-center w-9 h-9 rounded-xl glass-glossy-sm">
                   <Sparkles className="w-4 h-4 text-primary" />
                 </div>
-                <h1 className="font-semibold">Chat</h1>
+                
+                {/* Chat Title with Dropdown */}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button className="flex items-center gap-2 hover:bg-muted/50 px-2 py-1 rounded-lg transition-colors max-w-[200px]">
+                      <span className="font-semibold truncate">{chatTitle}</span>
+                      <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="w-48">
+                    <DropdownMenuItem onClick={() => setRenameDialogOpen(true)}>
+                      <Pencil className="h-4 w-4 mr-2" />
+                      Rename
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setMoveDialogOpen(true)}>
+                      <FolderInput className="h-4 w-4 mr-2" />
+                      Move to Folder
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      className="text-destructive focus:text-destructive"
+                      onClick={() => setDeleteDialogOpen(true)}
+                    >
+                      <Trash2 className="h-4 w-4 mr-2" />
+                      Delete
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+
                 {chatDocs.length > 0 && (
                   <div className="flex items-center gap-1 px-2 py-1 glass-glossy-sm rounded-lg text-xs text-muted-foreground">
                     <FileText className="w-3 h-3" />
@@ -451,6 +565,52 @@ export const ChatView = () => {
         content={pinContent.content}
         model={pinContent.model}
         onPin={handlePinMessage}
+      />
+
+      {/* Move to Folder Dialog */}
+      <MoveToFolderDialog
+        open={moveDialogOpen}
+        onOpenChange={setMoveDialogOpen}
+        chatId={chatId!}
+        currentFolderId={currentFolderId}
+        onMoved={handleMoved}
+      />
+
+      {/* Rename Dialog */}
+      <Dialog open={renameDialogOpen} onOpenChange={setRenameDialogOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Rename Chat</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 pt-2">
+            <Input
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              placeholder="Chat title"
+              onKeyDown={(e) => e.key === 'Enter' && handleRenameChat()}
+              autoFocus
+            />
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setRenameDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button onClick={handleRenameChat} disabled={!newTitle.trim()}>
+                Rename
+              </Button>
+            </DialogFooter>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Confirmation Dialog */}
+      <ConfirmDialog
+        open={deleteDialogOpen}
+        onOpenChange={setDeleteDialogOpen}
+        title="Delete Chat"
+        description="Are you sure you want to delete this chat? This action cannot be undone."
+        confirmLabel="Delete"
+        onConfirm={handleDeleteChat}
+        variant="destructive"
       />
     </DropZone>
   );
