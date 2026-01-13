@@ -371,6 +371,11 @@ async function fetchDocumentContextKeyword(
   return { context: finalContext, chunkIds, documentsUsed: Array.from(documentsUsed) };
 }
 
+interface FolderMemoryResult {
+  context: string;
+  memoryIds: string[];
+}
+
 // Fetch folder memory - user-pinned important information from previous chats
 // Uses hybrid approach: always include recent memories + boost matching/semantic ones
 async function fetchFolderMemory(
@@ -378,7 +383,7 @@ async function fetchFolderMemory(
   userId: string,
   folderId: string,
   userQuery: string
-): Promise<string> {
+): Promise<FolderMemoryResult> {
   const memoryMap = new Map<string, any>();
   const keywords = extractKeywords(userQuery);
   
@@ -488,14 +493,17 @@ async function fetchFolderMemory(
   
   if (finalMemories.length === 0) {
     console.log('[fetchFolderMemory] No memories found for folder');
-    return '';
+    return { context: '', memoryIds: [] };
   }
   
+  const memoryIds = finalMemories.map((m: any) => m.id);
   console.log(`[fetchFolderMemory] Returning ${finalMemories.length} memories (priorities: ${finalMemories.map(m => m.priority).join(', ')})`);
   
-  return finalMemories.map((m: any) => 
+  const context = finalMemories.map((m: any) => 
     `[${m.category.toUpperCase()}] ${m.title}: ${m.content}`
   ).join('\n\n');
+  
+  return { context, memoryIds };
 }
 
 async function streamOpenAI(
@@ -946,8 +954,11 @@ serve(async (req) => {
 
     // Fetch folder memory (pinned insights from previous chats)
     let folderMemoryContext = '';
+    let usedFolderMemoryIds: string[] = [];
     if (folderId) {
-      folderMemoryContext = await fetchFolderMemory(supabase, user.id, folderId, latestUserMessage);
+      const memoryResult = await fetchFolderMemory(supabase, user.id, folderId, latestUserMessage);
+      folderMemoryContext = memoryResult.context;
+      usedFolderMemoryIds = memoryResult.memoryIds;
     }
 
     let systemPrompt = `You are a helpful AI assistant. Be concise, accurate, and friendly.
@@ -1128,16 +1139,60 @@ This helps users know which files contain the information you referenced. Always
       'X-Chunk-Ids': JSON.stringify(chunkIds),
     };
 
+    // Create context_used event to prepend to stream
+    const contextUsedEvent = `data: ${JSON.stringify({
+      type: 'context_used',
+      folderMemoryIds: usedFolderMemoryIds,
+      documentsUsed: documentsUsed
+    })}\n\n`;
+    const contextEventBytes = new TextEncoder().encode(contextUsedEvent);
+
+    // Helper to prepend context_used event to any stream
+    const prependContextEvent = (stream: ReadableStream<Uint8Array>) => {
+      let sentContext = false;
+      return new ReadableStream({
+        async start(controller) {
+          controller.enqueue(contextEventBytes);
+          sentContext = true;
+        },
+        async pull(controller) {
+          const reader = stream.getReader();
+          try {
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) {
+                controller.close();
+                break;
+              }
+              controller.enqueue(value);
+            }
+          } finally {
+            reader.releaseLock();
+          }
+        },
+        cancel() {
+          stream.cancel();
+        }
+      });
+    };
+
     // Transform streams to include usage data
     if (provider === 'google' && response.body) {
       const transformedStream = response.body.pipeThrough(createGeminiTransformStream());
-      return new Response(transformedStream, { headers: responseHeaders });
+      const withContext = prependContextEvent(transformedStream);
+      return new Response(withContext, { headers: responseHeaders });
     }
 
     // For OpenAI-compatible providers, pipe through usage extraction
     if (response.body && (provider === 'openai' || provider === 'xai' || provider === 'perplexity')) {
       const transformedStream = response.body.pipeThrough(createUsageExtractionStream(provider));
-      return new Response(transformedStream, { headers: responseHeaders });
+      const withContext = prependContextEvent(transformedStream);
+      return new Response(withContext, { headers: responseHeaders });
+    }
+
+    if (response.body) {
+      const withContext = prependContextEvent(response.body);
+      return new Response(withContext, { headers: responseHeaders });
     }
 
     return new Response(response.body, { headers: responseHeaders });

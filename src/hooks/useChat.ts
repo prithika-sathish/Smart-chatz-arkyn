@@ -24,6 +24,8 @@ export const useChat = (chatId: string, folderId?: string) => {
   const [streamingModels, setStreamingModels] = useState<string[]>([]);
   const [streamingMessageIds, setStreamingMessageIds] = useState<Set<string>>(new Set());
   const [isExtractingMemory, setIsExtractingMemory] = useState(false);
+  const [usedFolderMemoryIds, setUsedFolderMemoryIds] = useState<string[]>([]);
+  const [usedDocuments, setUsedDocuments] = useState<string[]>([]);
   const abortControllersRef = useRef<Map<string, AbortController>>(new Map());
   const regeneratingIdRef = useRef<string | null>(null);
 
@@ -212,6 +214,14 @@ export const useChat = (chatId: string, folderId?: string) => {
 
           try {
             const parsed = JSON.parse(jsonStr);
+            
+            // Check for context_used event from backend
+            if (parsed.type === 'context_used') {
+              setUsedFolderMemoryIds(parsed.folderMemoryIds || []);
+              setUsedDocuments(parsed.documentsUsed || []);
+              console.log(`[useChat] Context used - memories: ${parsed.folderMemoryIds?.length || 0}, docs: ${parsed.documentsUsed?.length || 0}`);
+              continue;
+            }
             
             // Check for usage event from backend
             if (parsed.type === 'usage' && parsed.usage) {
@@ -477,6 +487,8 @@ export const useChat = (chatId: string, folderId?: string) => {
     streamingModels,
     streamingMessageIds,
     isExtractingMemory,
+    usedFolderMemoryIds,
+    usedDocuments,
     loadMessages,
     sendMessage,
     regenerate,

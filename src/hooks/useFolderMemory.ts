@@ -33,6 +33,7 @@ export type MemoryCategory = typeof CATEGORIES[number];
 export function useFolderMemory(folderId: string | undefined) {
   const [memories, setMemories] = useState<FolderMemory[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [isReindexing, setIsReindexing] = useState(false);
   const { user } = useAuth();
 
   const loadMemories = useCallback(async () => {
@@ -185,14 +186,43 @@ export function useFolderMemory(folderId: string | undefined) {
     }
   }, [folderId, user, memories]);
 
+  const reindexAllMemories = useCallback(async () => {
+    if (!folderId || !user || memories.length === 0) return false;
+    
+    setIsReindexing(true);
+    try {
+      const memoryIds = memories.map(m => m.id);
+      
+      const { error } = await supabase.functions.invoke('generate-embeddings', {
+        body: { 
+          chunkIds: memoryIds, 
+          table: 'folder_memory' 
+        }
+      });
+      
+      if (error) throw error;
+      
+      toast.success(`Reindexed ${memoryIds.length} memories for semantic search`);
+      return true;
+    } catch (error) {
+      console.error('Error reindexing memories:', error);
+      toast.error('Failed to reindex memories');
+      return false;
+    } finally {
+      setIsReindexing(false);
+    }
+  }, [folderId, user, memories]);
+
   return {
     memories,
     isLoading,
+    isReindexing,
     loadMemories,
     pinMessage,
     updateMemory,
     deleteMemory,
     searchMemories,
+    reindexAllMemories,
     categories: CATEGORIES,
   };
 }
