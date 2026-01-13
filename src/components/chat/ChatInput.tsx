@@ -15,6 +15,7 @@ interface ChatInputProps {
   isUploading?: boolean;
   suggestedPrompt?: string | null;
   onSuggestedPromptUsed?: () => void;
+  centered?: boolean;
 }
 
 export const ChatInput = ({
@@ -27,6 +28,7 @@ export const ChatInput = ({
   isUploading = false,
   suggestedPrompt,
   onSuggestedPromptUsed,
+  centered = false,
 }: ChatInputProps) => {
   const [content, setContent] = useState('');
   const [attachedFiles, setAttachedFiles] = useState<File[]>([]);
@@ -81,12 +83,12 @@ export const ChatInput = ({
   };
 
   return (
-    <div className="glass-input-area p-4">
+    <div className={centered ? "w-full" : "glass-input-area p-4"}>
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.2 }}
-        className="mx-auto max-w-4xl"
+        className={centered ? "w-full" : "mx-auto max-w-4xl"}
       >
         {/* Floating Input Card */}
         <div className="glass-glossy rounded-2xl p-3 shadow-lg">

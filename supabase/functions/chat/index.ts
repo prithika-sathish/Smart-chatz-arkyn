@@ -907,7 +907,14 @@ DO NOT say "I can't access documents" or "I don't have access to files" - you ha
 
 ${documentContext}
 
-IMPORTANT: Use this document content to answer the user's questions about their files. Quote relevant sections when helpful.`;
+IMPORTANT CITATION REQUIREMENTS:
+- When using information from documents, ALWAYS cite the source
+- Use format: "According to [Document Name, Page X]..." or "(Source: Document Name, Page X)"
+- When asked where information came from, provide specific document and page references
+- Be precise about citations so users can verify information in the original documents
+- If page numbers are shown in the context above, include them in your citations
+
+Use this document content to answer the user's questions about their files. Quote relevant sections when helpful.`;
     }
 
     // For multi-model, potentially modify the user message to be task-specific
