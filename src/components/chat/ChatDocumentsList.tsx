@@ -10,7 +10,7 @@ import {
   XCircle,
   Clock,
   RefreshCw,
-  AlertCircle
+  Eye
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -36,6 +36,7 @@ import {
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { DocumentPreviewModal } from './DocumentPreviewModal';
 
 interface ChatDocument {
   id: string;
@@ -61,6 +62,7 @@ export const ChatDocumentsList = ({
   const [reprocessingId, setReprocessingId] = useState<string | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [documentToDelete, setDocumentToDelete] = useState<ChatDocument | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<{ id: string; name: string } | null>(null);
 
   if (documents.length === 0) return null;
 
@@ -253,6 +255,25 @@ export const ChatDocumentsList = ({
                       </Tooltip>
                     )}
 
+                    {/* Preview button for completed docs */}
+                    {doc.status === 'completed' && (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 shrink-0"
+                            onClick={() => setPreviewDoc({ id: doc.id, name: doc.name })}
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">
+                          <p>Preview</p>
+                        </TooltipContent>
+                      </Tooltip>
+                    )}
+
                     {doc.status === 'completed' && (
                       <Tooltip>
                         <TooltipTrigger asChild>
@@ -322,6 +343,14 @@ export const ChatDocumentsList = ({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Document Preview Modal */}
+      <DocumentPreviewModal
+        documentId={previewDoc?.id || null}
+        documentName={previewDoc?.name || ''}
+        open={!!previewDoc}
+        onOpenChange={(open) => !open && setPreviewDoc(null)}
+      />
     </>
   );
 };

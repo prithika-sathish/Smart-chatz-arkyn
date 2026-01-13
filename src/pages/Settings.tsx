@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Key, BarChart3, Cpu, User, Moon, Sun, Monitor, LogOut, Check, ExternalLink, RefreshCw } from 'lucide-react';
+import { Key, BarChart3, Cpu, User, Moon, Sun, Monitor, LogOut, Check, ExternalLink, RefreshCw, Database, Sparkles, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectGr
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
+import { Progress } from '@/components/ui/progress';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -22,6 +23,8 @@ import { UsageOverviewCards } from '@/components/settings/UsageOverviewCards';
 import { TokenUsageChart } from '@/components/settings/TokenUsageChart';
 import { ModelBreakdownChart } from '@/components/settings/ModelBreakdownChart';
 import { CostBreakdownTable } from '@/components/settings/CostBreakdownTable';
+import { supabase } from '@/integrations/supabase/client';
+import { toast } from 'sonner';
 
 const API_KEYS_CONFIG = [
   { id: 'OPENAI_API_KEY', name: 'OpenAI', description: 'GPT-4o, GPT-4o-mini, o1 models' },
@@ -43,7 +46,143 @@ const Settings = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [timeRange, setTimeRange] = useState<TimeRange>('30d');
   
+  // Backfill state
+  const [backfillStatus, setBackfillStatus] = useState<'idle' | 'running' | 'done'>('idle');
+  const [backfillProgress, setBackfillProgress] = useState({
+    docChunks: { processed: 0, total: 0 },
+    chatChunks: { processed: 0, total: 0 },
+  });
+  const [embeddingStats, setEmbeddingStats] = useState({
+    docWithEmbedding: 0,
+    docTotal: 0,
+    chatWithEmbedding: 0,
+    chatTotal: 0,
+  });
+  
   const { stats, loading: statsLoading, refetch } = useUsageHistory(timeRange);
+
+  // Load embedding stats
+  useEffect(() => {
+    const loadEmbeddingStats = async () => {
+      if (!user) return;
+      
+      // Get document_chunks stats
+      const { count: docTotal } = await supabase
+        .from('document_chunks')
+        .select('*', { count: 'exact', head: true })
+        .eq('user_id', user.id);
+        
+      const { count: docWithEmbedding } = await supabase
+        .from('document_chunks')
+        .select('*', { count: 'exact', head: true })
+        .eq('user_id', user.id)
+        .not('embedding', 'is', null);
+      
+      // Get chat_document_chunks stats
+      const { count: chatTotal } = await supabase
+        .from('chat_document_chunks')
+        .select('*', { count: 'exact', head: true })
+        .eq('user_id', user.id);
+        
+      const { count: chatWithEmbedding } = await supabase
+        .from('chat_document_chunks')
+        .select('*', { count: 'exact', head: true })
+        .eq('user_id', user.id)
+        .not('embedding', 'is', null);
+      
+      setEmbeddingStats({
+        docWithEmbedding: docWithEmbedding || 0,
+        docTotal: docTotal || 0,
+        chatWithEmbedding: chatWithEmbedding || 0,
+        chatTotal: chatTotal || 0,
+      });
+    };
+    
+    loadEmbeddingStats();
+  }, [user]);
+
+  const runBackfill = async () => {
+    setBackfillStatus('running');
+    setBackfillProgress({
+      docChunks: { processed: 0, total: 0 },
+      chatChunks: { processed: 0, total: 0 },
+    });
+    
+    try {
+      // Process document_chunks
+      let hasMore = true;
+      let totalDocProcessed = 0;
+      
+      while (hasMore) {
+        const { data, error } = await supabase.functions.invoke('backfill-embeddings', {
+          body: { table: 'document_chunks', limit: 50 },
+        });
+        
+        if (error) {
+          console.error('Backfill error:', error);
+          toast.error('Backfill failed: ' + error.message);
+          break;
+        }
+        
+        totalDocProcessed += data.processed || 0;
+        setBackfillProgress(prev => ({
+          ...prev,
+          docChunks: {
+            processed: totalDocProcessed,
+            total: data.total || 0,
+          },
+        }));
+        
+        hasMore = data.hasMore || false;
+      }
+      
+      // Process chat_document_chunks
+      hasMore = true;
+      let totalChatProcessed = 0;
+      
+      while (hasMore) {
+        const { data, error } = await supabase.functions.invoke('backfill-embeddings', {
+          body: { table: 'chat_document_chunks', limit: 50 },
+        });
+        
+        if (error) {
+          console.error('Backfill error:', error);
+          toast.error('Backfill failed: ' + error.message);
+          break;
+        }
+        
+        totalChatProcessed += data.processed || 0;
+        setBackfillProgress(prev => ({
+          ...prev,
+          chatChunks: {
+            processed: totalChatProcessed,
+            total: data.total || 0,
+          },
+        }));
+        
+        hasMore = data.hasMore || false;
+      }
+      
+      setBackfillStatus('done');
+      toast.success('Embedding generation complete!');
+      
+      // Refresh stats
+      setEmbeddingStats(prev => ({
+        ...prev,
+        docWithEmbedding: prev.docWithEmbedding + totalDocProcessed,
+        chatWithEmbedding: prev.chatWithEmbedding + totalChatProcessed,
+      }));
+      
+    } catch (error) {
+      console.error('Backfill error:', error);
+      toast.error('Failed to run backfill');
+      setBackfillStatus('idle');
+    }
+  };
+  
+  const totalChunks = embeddingStats.docTotal + embeddingStats.chatTotal;
+  const totalWithEmbedding = embeddingStats.docWithEmbedding + embeddingStats.chatWithEmbedding;
+  const embeddingPercent = totalChunks > 0 ? Math.round((totalWithEmbedding / totalChunks) * 100) : 100;
 
   // Initialize form values when profile loads
   useState(() => {
@@ -118,7 +257,7 @@ const Settings = () => {
       {/* Content */}
       <main className="max-w-4xl mx-auto px-4 py-8 w-full">
         <Tabs defaultValue="api-keys" className="space-y-6">
-          <TabsList className="grid w-full grid-cols-4 h-auto p-1">
+          <TabsList className="grid w-full grid-cols-5 h-auto p-1">
             <TabsTrigger value="api-keys" className="flex items-center gap-2 py-2.5">
               <Key className="h-4 w-4" />
               <span className="hidden sm:inline">API Keys</span>
@@ -126,6 +265,10 @@ const Settings = () => {
             <TabsTrigger value="usage" className="flex items-center gap-2 py-2.5">
               <BarChart3 className="h-4 w-4" />
               <span className="hidden sm:inline">Usage</span>
+            </TabsTrigger>
+            <TabsTrigger value="data" className="flex items-center gap-2 py-2.5">
+              <Database className="h-4 w-4" />
+              <span className="hidden sm:inline">Data</span>
             </TabsTrigger>
             <TabsTrigger value="models" className="flex items-center gap-2 py-2.5">
               <Cpu className="h-4 w-4" />
@@ -225,6 +368,103 @@ const Settings = () => {
 
             {/* Detailed Breakdown Table */}
             <CostBreakdownTable modelBreakdown={stats.modelBreakdown} loading={statsLoading} />
+          </TabsContent>
+
+          {/* Data Management Tab */}
+          <TabsContent value="data" className="space-y-4">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Database className="h-5 w-5" />
+                  Vector Embeddings
+                </CardTitle>
+                <CardDescription>
+                  Generate embeddings for semantic search across your documents. This improves search accuracy and enables AI to find relevant content more effectively.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                {/* Overall Progress */}
+                <div className="space-y-3">
+                  <div className="flex justify-between items-center text-sm">
+                    <span className="text-muted-foreground">Overall Progress</span>
+                    <span className="font-medium">{totalWithEmbedding} / {totalChunks} chunks</span>
+                  </div>
+                  <Progress value={embeddingPercent} className="h-2" />
+                  <p className="text-xs text-muted-foreground">
+                    {embeddingPercent}% of your document chunks have embeddings
+                  </p>
+                </div>
+
+                <Separator />
+
+                {/* Breakdown */}
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="p-4 rounded-lg border border-border bg-muted/30">
+                    <p className="text-sm font-medium mb-1">Folder Documents</p>
+                    <p className="text-2xl font-bold">{embeddingStats.docWithEmbedding} / {embeddingStats.docTotal}</p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {embeddingStats.docTotal - embeddingStats.docWithEmbedding} missing embeddings
+                    </p>
+                  </div>
+                  <div className="p-4 rounded-lg border border-border bg-muted/30">
+                    <p className="text-sm font-medium mb-1">Chat Documents</p>
+                    <p className="text-2xl font-bold">{embeddingStats.chatWithEmbedding} / {embeddingStats.chatTotal}</p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {embeddingStats.chatTotal - embeddingStats.chatWithEmbedding} missing embeddings
+                    </p>
+                  </div>
+                </div>
+
+                {/* Backfill Progress (when running) */}
+                {backfillStatus === 'running' && (
+                  <div className="p-4 rounded-lg border border-primary/20 bg-primary/5 space-y-2">
+                    <div className="flex items-center gap-2 text-sm font-medium">
+                      <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                      <span>Generating embeddings...</span>
+                    </div>
+                    {backfillProgress.docChunks.total > 0 && (
+                      <p className="text-xs text-muted-foreground">
+                        Folder docs: {backfillProgress.docChunks.processed} / {backfillProgress.docChunks.total}
+                      </p>
+                    )}
+                    {backfillProgress.chatChunks.total > 0 && (
+                      <p className="text-xs text-muted-foreground">
+                        Chat docs: {backfillProgress.chatChunks.processed} / {backfillProgress.chatChunks.total}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <Button
+                  onClick={runBackfill}
+                  disabled={backfillStatus === 'running' || (totalWithEmbedding === totalChunks && totalChunks > 0)}
+                  className="w-full"
+                >
+                  {backfillStatus === 'running' ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Generating...
+                    </>
+                  ) : backfillStatus === 'done' ? (
+                    <>
+                      <Check className="mr-2 h-4 w-4" />
+                      Complete
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="mr-2 h-4 w-4" />
+                      Generate Missing Embeddings
+                    </>
+                  )}
+                </Button>
+
+                {totalWithEmbedding === totalChunks && totalChunks > 0 && (
+                  <p className="text-xs text-center text-muted-foreground">
+                    ✓ All documents have embeddings
+                  </p>
+                )}
+              </CardContent>
+            </Card>
           </TabsContent>
 
           {/* Default Model Tab */}

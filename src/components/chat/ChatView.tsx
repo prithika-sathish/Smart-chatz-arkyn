@@ -51,12 +51,13 @@ export const ChatView = () => {
     isLoading,
     isStreaming,
     streamingModels,
+    streamingMessageIds,
     isExtractingMemory,
     loadMessages,
     sendMessage,
     regenerate,
     stopStreaming,
-  } = useChat(chatId!, folderId!);
+  } = useChat(chatId!, folderId);
 
   // Load chat-specific documents
   const loadChatDocuments = useCallback(async () => {
@@ -379,7 +380,7 @@ export const ChatView = () => {
                         id: r.id,
                         model: r.model || '',
                         content: r.content,
-                        isStreaming: isStreaming && streamingModels.includes(r.model || ''),
+                        isStreaming: streamingMessageIds.has(r.id),
                       }))}
                       onRegenerate={handleRegenerate}
                       createdAt={group.responses[0]?.created_at || new Date().toISOString()}
@@ -394,7 +395,7 @@ export const ChatView = () => {
                         content={message.content}
                         model={message.model}
                         createdAt={message.created_at}
-                        isStreaming={isStreaming && streamingModels.includes(message.model || '')}
+                        isStreaming={streamingMessageIds.has(message.id)}
                         onRegenerate={handleRegenerate}
                         onPin={handleOpenPinDialog}
                         currentModel={selectedModels[0] || DEFAULT_MODEL}

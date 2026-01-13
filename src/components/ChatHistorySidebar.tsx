@@ -166,18 +166,21 @@ export function ChatHistorySidebar() {
                     className="flex items-center gap-2 hover:bg-muted/50 rounded-lg"
                     activeClassName="bg-muted text-primary font-medium"
                   >
-                    <Home className="h-4 w-4 shrink-0" />
-                    {!collapsed && <span>Dashboard</span>}
+                    <Plus className="h-4 w-4 shrink-0" />
+                    {!collapsed && <span>New Chat</span>}
                   </NavLink>
                 </SidebarMenuButton>
               </SidebarMenuItem>
               <SidebarMenuItem>
-                <SidebarMenuButton
-                  onClick={() => setNewFolderDialogOpen(true)}
-                  className="flex items-center gap-2 hover:bg-muted/50 rounded-lg cursor-pointer"
-                >
-                  <Plus className="h-4 w-4 shrink-0" />
-                  {!collapsed && <span>New Folder</span>}
+                <SidebarMenuButton asChild>
+                  <NavLink
+                    to="/dashboard"
+                    className="flex items-center gap-2 hover:bg-muted/50 rounded-lg"
+                    activeClassName="bg-muted text-primary font-medium"
+                  >
+                    <Home className="h-4 w-4 shrink-0" />
+                    {!collapsed && <span>Projects</span>}
+                  </NavLink>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>

@@ -16,12 +16,13 @@ export interface Message {
 const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat`;
 const EXTRACT_MEMORY_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/extract-memory`;
 
-export const useChat = (chatId: string, folderId: string) => {
+export const useChat = (chatId: string, folderId?: string) => {
   const { session } = useAuth();
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamingModels, setStreamingModels] = useState<string[]>([]);
+  const [streamingMessageIds, setStreamingMessageIds] = useState<Set<string>>(new Set());
   const [isExtractingMemory, setIsExtractingMemory] = useState(false);
   const abortControllersRef = useRef<Map<string, AbortController>>(new Map());
   const regeneratingIdRef = useRef<string | null>(null);
@@ -141,6 +142,8 @@ export const useChat = (chatId: string, folderId: string) => {
     const controller = new AbortController();
     abortControllersRef.current.set(assistantId, controller);
     setStreamingModels(prev => [...prev, model]);
+    // Track this specific message as streaming
+    setStreamingMessageIds(prev => new Set([...prev, assistantId]));
 
     try {
       const response = await fetch(CHAT_URL, {
@@ -260,6 +263,12 @@ export const useChat = (chatId: string, folderId: string) => {
     } finally {
       abortControllersRef.current.delete(assistantId);
       setStreamingModels(prev => prev.filter(m => m !== model));
+      // Remove this message from streaming set
+      setStreamingMessageIds(prev => {
+        const next = new Set(prev);
+        next.delete(assistantId);
+        return next;
+      });
     }
   };
 
@@ -466,6 +475,7 @@ export const useChat = (chatId: string, folderId: string) => {
     isLoading,
     isStreaming,
     streamingModels,
+    streamingMessageIds,
     isExtractingMemory,
     loadMessages,
     sendMessage,

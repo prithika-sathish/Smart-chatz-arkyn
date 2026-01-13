@@ -125,7 +125,7 @@ export type Database = {
         Row: {
           created_at: string
           default_model: string | null
-          folder_id: string
+          folder_id: string | null
           id: string
           title: string
           updated_at: string
@@ -134,7 +134,7 @@ export type Database = {
         Insert: {
           created_at?: string
           default_model?: string | null
-          folder_id: string
+          folder_id?: string | null
           id?: string
           title?: string
           updated_at?: string
@@ -143,7 +143,7 @@ export type Database = {
         Update: {
           created_at?: string
           default_model?: string | null
-          folder_id?: string
+          folder_id?: string | null
           id?: string
           title?: string
           updated_at?: string
