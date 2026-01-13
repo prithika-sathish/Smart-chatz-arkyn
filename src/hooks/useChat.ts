@@ -14,6 +14,7 @@ export interface Message {
 }
 
 const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat`;
+const EXTRACT_MEMORY_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/extract-memory`;
 
 export const useChat = (chatId: string, folderId: string) => {
   const { session } = useAuth();
@@ -23,6 +24,41 @@ export const useChat = (chatId: string, folderId: string) => {
   const [streamingModels, setStreamingModels] = useState<string[]>([]);
   const abortControllersRef = useRef<Map<string, AbortController>>(new Map());
   const regeneratingIdRef = useRef<string | null>(null);
+
+  // Trigger automatic memory extraction in the background
+  const triggerMemoryExtraction = useCallback((
+    targetFolderId: string,
+    targetChatId: string,
+    previousMessages: Message[],
+    assistantResponse: string,
+    model: string
+  ) => {
+    if (!session?.access_token) return;
+    
+    // Fire and forget - don't await
+    fetch(EXTRACT_MEMORY_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({
+        folderId: targetFolderId,
+        chatId: targetChatId,
+        messages: previousMessages.slice(-8).map(m => ({ role: m.role, content: m.content })),
+        assistantResponse,
+        model,
+      }),
+    }).then(res => {
+      if (res.ok) {
+        console.log('[useChat] Memory extraction triggered successfully');
+      } else {
+        console.log('[useChat] Memory extraction response:', res.status);
+      }
+    }).catch(err => {
+      console.log('[useChat] Memory extraction error (non-critical):', err);
+    });
+  }, [session?.access_token]);
 
   const loadMessages = useCallback(async () => {
     if (!chatId) return;
@@ -199,6 +235,11 @@ export const useChat = (chatId: string, folderId: string) => {
         setMessages(prev => prev.map(m => 
           m.id === assistantId ? { ...m, id: savedMsg.id, tokens_used: tokenUsage!.total_tokens } : m
         ));
+      }
+
+      // Trigger automatic memory extraction (fire and forget)
+      if (folderId && assistantContent.length > 100) {
+        triggerMemoryExtraction(folderId, chatId, [...previousMessages, userMessage], assistantContent, model);
       }
       
       return assistantContent;

@@ -327,11 +327,14 @@ serve(async (req) => {
 
     // Insert chunks in parallel batches for faster processing
     const insertStartTime = Date.now();
+    const insertedChunkIds: string[] = [];
+    
     for (let i = 0; i < chunkInserts.length; i += CHUNK_BATCH_SIZE) {
       const batch = chunkInserts.slice(i, i + CHUNK_BATCH_SIZE);
-      const { error: chunksError } = await supabase
+      const { data: insertedData, error: chunksError } = await supabase
         .from('document_chunks')
-        .insert(batch);
+        .insert(batch)
+        .select('id');
 
       if (chunksError) {
         console.error('Chunks insert error:', chunksError);
@@ -344,8 +347,39 @@ serve(async (req) => {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
       }
+      
+      if (insertedData) {
+        insertedChunkIds.push(...insertedData.map(d => d.id));
+      }
     }
     console.log(`Inserted ${chunks.length} chunks in ${Date.now() - insertStartTime}ms`);
+
+    // Update stage to embedding generation
+    await supabase.from('documents').update({ processing_stage: 'embedding' }).eq('id', documentId);
+
+    // Generate embeddings for chunks (fire and forget - don't block completion)
+    if (insertedChunkIds.length > 0) {
+      console.log(`Triggering embedding generation for ${insertedChunkIds.length} chunks...`);
+      fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/generate-embeddings`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': authHeader,
+        },
+        body: JSON.stringify({
+          chunkIds: insertedChunkIds,
+          table: 'document_chunks',
+        }),
+      }).then(res => {
+        if (res.ok) {
+          console.log('Embedding generation triggered successfully');
+        } else {
+          console.error('Embedding generation failed:', res.status);
+        }
+      }).catch(err => {
+        console.error('Embedding generation error:', err);
+      });
+    }
 
     // Update status to completed
     await supabase
