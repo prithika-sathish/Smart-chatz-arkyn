@@ -21,6 +21,7 @@ export type Database = {
           chunk_index: number
           content: string
           created_at: string
+          embedding: string | null
           id: string
           user_id: string
         }
@@ -30,6 +31,7 @@ export type Database = {
           chunk_index: number
           content: string
           created_at?: string
+          embedding?: string | null
           id?: string
           user_id: string
         }
@@ -39,6 +41,7 @@ export type Database = {
           chunk_index?: number
           content?: string
           created_at?: string
+          embedding?: string | null
           id?: string
           user_id?: string
         }
@@ -608,6 +611,23 @@ export type Database = {
         }
       }
       is_admin: { Args: { p_user_id: string }; Returns: boolean }
+      semantic_search: {
+        Args: {
+          match_chat_id?: string
+          match_count?: number
+          match_folder_id: string
+          match_user_id: string
+          query_embedding: string
+          similarity_threshold?: number
+        }
+        Returns: {
+          content: string
+          document_name: string
+          id: string
+          similarity: number
+          source_type: string
+        }[]
+      }
     }
     Enums: {
       app_role: "admin" | "moderator" | "user"

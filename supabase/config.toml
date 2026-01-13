@@ -42,3 +42,12 @@ verify_jwt = false
 
 [functions.process-document]
 verify_jwt = false
+
+[functions.generate-embeddings]
+verify_jwt = false
+
+[functions.extract-memory]
+verify_jwt = false
+
+[functions.generate-query-embedding]
+verify_jwt = false

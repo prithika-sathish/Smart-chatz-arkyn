@@ -27,8 +27,9 @@ interface ModelTask {
   task: string;
 }
 
-const MAX_CONTEXT_CHARS = 12000;
-const MAX_CHUNKS = 18;
+const MAX_CONTEXT_CHARS = 24000; // Increased for better document coverage
+const MAX_CHUNKS = 30; // Increased for semantic search
+const EMBEDDING_MODEL = 'text-embedding-3-small';
 
 function getProviderFromModel(model: string): 'openai' | 'google' | 'xai' | 'perplexity' {
   if (model.startsWith('gpt')) return 'openai';
@@ -127,7 +128,123 @@ function parseModelTasks(userMessage: string, models: string[]): Map<string, str
   return modelTasks;
 }
 
-async function fetchDocumentContext(
+// Generate embedding for a query using OpenAI
+async function generateQueryEmbedding(text: string): Promise<number[] | null> {
+  const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY');
+  if (!OPENAI_API_KEY) {
+    console.log('[generateQueryEmbedding] No OpenAI API key');
+    return null;
+  }
+
+  try {
+    const response = await fetch('https://api.openai.com/v1/embeddings', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${OPENAI_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: EMBEDDING_MODEL,
+        input: text.slice(0, 8000),
+      }),
+    });
+
+    if (!response.ok) {
+      console.error('[generateQueryEmbedding] OpenAI error:', response.status);
+      return null;
+    }
+
+    const result = await response.json();
+    return result.data?.[0]?.embedding || null;
+  } catch (e) {
+    console.error('[generateQueryEmbedding] Error:', e);
+    return null;
+  }
+}
+
+// Semantic search using vector embeddings
+async function fetchDocumentContextSemantic(
+  supabase: any,
+  userId: string,
+  folderId?: string,
+  chatId?: string,
+  userQuery?: string
+): Promise<DocumentContextResult> {
+  const contexts: string[] = [];
+  const chunkIds: string[] = [];
+  let totalChars = 0;
+
+  console.log('[fetchDocumentContextSemantic] Starting semantic search for:', userQuery?.slice(0, 100));
+
+  // Try semantic search first if we have a query
+  if (userQuery && folderId) {
+    const queryEmbedding = await generateQueryEmbedding(userQuery);
+    
+    if (queryEmbedding) {
+      console.log('[fetchDocumentContextSemantic] Generated query embedding, calling semantic_search...');
+      
+      const { data: semanticResults, error: semanticError } = await supabase
+        .rpc('semantic_search', {
+          query_embedding: queryEmbedding,
+          match_folder_id: folderId,
+          match_user_id: userId,
+          match_chat_id: chatId || null,
+          match_count: MAX_CHUNKS,
+          similarity_threshold: 0.55, // Lower threshold for better recall
+        });
+
+      if (!semanticError && semanticResults?.length > 0) {
+        console.log(`[fetchDocumentContextSemantic] Semantic search found ${semanticResults.length} chunks`);
+        
+        // Group by source type for better organization
+        const folderChunks = semanticResults.filter((c: any) => c.source_type === 'folder');
+        const chatChunks = semanticResults.filter((c: any) => c.source_type === 'chat');
+
+        if (folderChunks.length > 0) {
+          contexts.push('=== Folder Documents (Most Relevant) ===');
+          for (const chunk of folderChunks) {
+            if (chunkIds.length >= MAX_CHUNKS || totalChars >= MAX_CONTEXT_CHARS) break;
+            const text = `[${chunk.document_name}] (relevance: ${Math.round(chunk.similarity * 100)}%): ${chunk.content}`;
+            contexts.push(text);
+            chunkIds.push(chunk.id);
+            totalChars += text.length;
+          }
+        }
+
+        if (chatChunks.length > 0 && totalChars < MAX_CONTEXT_CHARS) {
+          contexts.push('=== Chat Documents (Most Relevant) ===');
+          for (const chunk of chatChunks) {
+            if (chunkIds.length >= MAX_CHUNKS || totalChars >= MAX_CONTEXT_CHARS) break;
+            const text = `[${chunk.document_name}] (relevance: ${Math.round(chunk.similarity * 100)}%): ${chunk.content}`;
+            contexts.push(text);
+            chunkIds.push(chunk.id);
+            totalChars += text.length;
+          }
+        }
+
+        // If we got good semantic results, return them
+        if (chunkIds.length > 0) {
+          const fullContext = contexts.join('\n');
+          const finalContext = fullContext.length > MAX_CONTEXT_CHARS 
+            ? fullContext.substring(0, MAX_CONTEXT_CHARS) + '\n[...truncated]' 
+            : fullContext;
+          
+          console.log(`[fetchDocumentContextSemantic] Returning semantic results: ${chunkIds.length} chunks, ${finalContext.length} chars`);
+          return { context: finalContext, chunkIds };
+        }
+      } else if (semanticError) {
+        console.log('[fetchDocumentContextSemantic] Semantic search error:', semanticError);
+      }
+    }
+  }
+
+  // Fall back to keyword search if semantic search didn't work or no embeddings
+  console.log('[fetchDocumentContextSemantic] Falling back to keyword search...');
+  return fetchDocumentContextKeyword(supabase, userId, folderId, chatId, userQuery);
+}
+
+// Original keyword-based search as fallback
+async function fetchDocumentContextKeyword(
   supabase: any,
   userId: string,
   folderId?: string,
@@ -139,9 +256,7 @@ async function fetchDocumentContext(
   let totalChars = 0;
 
   const keywords = userQuery ? extractKeywords(userQuery) : [];
-  console.log('Search keywords:', keywords);
-
-  console.log('[fetchDocumentContext] Params:', { folderId, chatId, userId: userId?.slice(0, 8) + '...' });
+  console.log('[fetchDocumentContextKeyword] Search keywords:', keywords);
 
   if (folderId) {
     let folderChunks: any[] = [];
@@ -154,11 +269,11 @@ async function fetchDocumentContext(
         .eq('folder_id', folderId)
         .eq('user_id', userId)
         .textSearch('content', searchQuery, { type: 'websearch', config: 'english' })
-        .limit(12);
+        .limit(15);
       
       if (!error && data?.length) {
         folderChunks = data;
-        console.log(`Text search found ${folderChunks.length} relevant folder chunks`);
+        console.log(`[fetchDocumentContextKeyword] Text search found ${folderChunks.length} relevant folder chunks`);
       }
     }
     
@@ -169,11 +284,11 @@ async function fetchDocumentContext(
         .eq('folder_id', folderId)
         .eq('user_id', userId)
         .order('chunk_index', { ascending: true })
-        .limit(12);
+        .limit(15);
       
       if (data?.length) {
         folderChunks = data;
-        console.log(`Fallback query found ${folderChunks.length} folder chunks`);
+        console.log(`[fetchDocumentContextKeyword] Fallback query found ${folderChunks.length} folder chunks`);
       }
     }
 
@@ -201,11 +316,11 @@ async function fetchDocumentContext(
         .eq('chat_id', chatId)
         .eq('user_id', userId)
         .textSearch('content', searchQuery, { type: 'websearch', config: 'english' })
-        .limit(6);
+        .limit(10);
       
       if (!error && data?.length) {
         chatChunks = data;
-        console.log(`Text search found ${chatChunks.length} relevant chat chunks`);
+        console.log(`[fetchDocumentContextKeyword] Text search found ${chatChunks.length} relevant chat chunks`);
       }
     }
     
@@ -216,11 +331,11 @@ async function fetchDocumentContext(
         .eq('chat_id', chatId)
         .eq('user_id', userId)
         .order('chunk_index', { ascending: true })
-        .limit(6);
+        .limit(10);
       
       if (data?.length) {
         chatChunks = data;
-        console.log(`Fallback query found ${chatChunks.length} chat chunks`);
+        console.log(`[fetchDocumentContextKeyword] Fallback query found ${chatChunks.length} chat chunks`);
       }
     }
 
@@ -242,7 +357,7 @@ async function fetchDocumentContext(
     ? fullContext.substring(0, MAX_CONTEXT_CHARS) + '\n[...truncated]' 
     : fullContext;
 
-  console.log(`Document context: ${chunkIds.length} chunks, ${finalContext.length} chars`);
+  console.log(`[fetchDocumentContextKeyword] Document context: ${chunkIds.length} chunks, ${finalContext.length} chars`);
   
   return { context: finalContext, chunkIds };
 }
@@ -738,7 +853,7 @@ serve(async (req) => {
     console.log('[chat] Model tasks parsed:', Object.fromEntries(modelTasks));
     console.log('[chat] Specific task for', targetModel, ':', specificTask);
 
-    const { context: documentContext, chunkIds } = await fetchDocumentContext(
+    const { context: documentContext, chunkIds } = await fetchDocumentContextSemantic(
       supabase, 
       user.id, 
       folderId, 
