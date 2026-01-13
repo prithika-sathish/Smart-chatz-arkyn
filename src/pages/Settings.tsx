@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Key, BarChart3, Cpu, User, Moon, Sun, Monitor, LogOut, Check, ExternalLink } from 'lucide-react';
+import { Key, BarChart3, Cpu, User, Moon, Sun, Monitor, LogOut, Check, ExternalLink, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -8,7 +8,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectGroup, SelectLabel } from '@/components/ui/select';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
@@ -19,6 +18,10 @@ import { useProfile } from '@/hooks/useProfile';
 import { useUsageHistory } from '@/hooks/useUsageHistory';
 import { AI_MODELS, getProviderColor, getProviderName } from '@/lib/models';
 import { cn } from '@/lib/utils';
+import { UsageOverviewCards } from '@/components/settings/UsageOverviewCards';
+import { TokenUsageChart } from '@/components/settings/TokenUsageChart';
+import { ModelBreakdownChart } from '@/components/settings/ModelBreakdownChart';
+import { CostBreakdownTable } from '@/components/settings/CostBreakdownTable';
 
 const API_KEYS_CONFIG = [
   { id: 'OPENAI_API_KEY', name: 'OpenAI', description: 'GPT-4o, GPT-4o-mini, o1 models' },
@@ -27,16 +30,20 @@ const API_KEYS_CONFIG = [
   { id: 'PERPLEXITY_API_KEY', name: 'Perplexity', description: 'Sonar, Sonar Pro models' },
 ];
 
+type TimeRange = '7d' | '30d' | 'all';
+
 const Settings = () => {
   const navigate = useNavigate();
   const { user, signOut } = useAuth();
   const { theme, setTheme } = useTheme();
   const { profile, loading: profileLoading, updateProfile } = useProfile();
-  const { stats, loading: statsLoading } = useUsageHistory();
   
   const [fullName, setFullName] = useState('');
   const [selectedModel, setSelectedModel] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [timeRange, setTimeRange] = useState<TimeRange>('30d');
+  
+  const { stats, loading: statsLoading, refetch } = useUsageHistory(timeRange);
 
   // Initialize form values when profile loads
   useState(() => {
@@ -76,12 +83,6 @@ const Settings = () => {
     navigate('/auth');
   };
 
-  const formatNumber = (num: number) => {
-    if (num >= 1000000) return `${(num / 1000000).toFixed(1)}M`;
-    if (num >= 1000) return `${(num / 1000).toFixed(1)}K`;
-    return num.toString();
-  };
-
   const getModelDisplayName = (modelId: string) => {
     const model = AI_MODELS.find(m => m.id === modelId);
     return model?.name || modelId;
@@ -115,7 +116,7 @@ const Settings = () => {
       </header>
 
       {/* Content */}
-      <main className="max-w-4xl mx-auto px-4 py-8">
+      <main className="max-w-4xl mx-auto px-4 py-8 w-full">
         <Tabs defaultValue="api-keys" className="space-y-6">
           <TabsList className="grid w-full grid-cols-4 h-auto p-1">
             <TabsTrigger value="api-keys" className="flex items-center gap-2 py-2.5">
@@ -178,69 +179,52 @@ const Settings = () => {
             </Card>
           </TabsContent>
 
-          {/* Usage History Tab */}
-          <TabsContent value="usage" className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardDescription>Total Messages</CardDescription>
-                  <CardTitle className="text-3xl">{formatNumber(stats.totalMessages)}</CardTitle>
-                </CardHeader>
-              </Card>
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardDescription>Total Tokens</CardDescription>
-                  <CardTitle className="text-3xl">{formatNumber(stats.totalTokens)}</CardTitle>
-                </CardHeader>
-              </Card>
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardDescription>Most Used Model</CardDescription>
-                  <CardTitle className="text-lg truncate">
-                    {stats.mostUsedModel ? getModelDisplayName(stats.mostUsedModel) : 'N/A'}
-                  </CardTitle>
-                </CardHeader>
-              </Card>
+          {/* Usage Analytics Tab */}
+          <TabsContent value="usage" className="space-y-6">
+            {/* Time Range Selector */}
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Select value={timeRange} onValueChange={(v) => setTimeRange(v as TimeRange)}>
+                  <SelectTrigger className="w-[140px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="7d">Last 7 days</SelectItem>
+                    <SelectItem value="30d">Last 30 days</SelectItem>
+                    <SelectItem value="all">All time</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => refetch()}
+                disabled={statsLoading}
+              >
+                <RefreshCw className={cn("h-4 w-4 mr-2", statsLoading && "animate-spin")} />
+                Refresh
+              </Button>
             </div>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Usage History</CardTitle>
-                <CardDescription>Daily breakdown of your AI usage by model</CardDescription>
-              </CardHeader>
-              <CardContent>
-                {statsLoading ? (
-                  <div className="text-center py-8 text-muted-foreground">Loading usage data...</div>
-                ) : stats.dailyUsage.length === 0 ? (
-                  <div className="text-center py-8 text-muted-foreground">
-                    No usage data yet. Start chatting to see your usage history.
-                  </div>
-                ) : (
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Date</TableHead>
-                        <TableHead>Model</TableHead>
-                        <TableHead className="text-right">Messages</TableHead>
-                        <TableHead className="text-right">Tokens</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {stats.dailyUsage.slice(0, 20).map((record, index) => (
-                        <TableRow key={index}>
-                          <TableCell className="font-medium">{record.date}</TableCell>
-                          <TableCell>
-                            <span className="text-sm">{getModelDisplayName(record.model)}</span>
-                          </TableCell>
-                          <TableCell className="text-right">{record.messageCount}</TableCell>
-                          <TableCell className="text-right">{formatNumber(record.tokensUsed)}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                )}
-              </CardContent>
-            </Card>
+            {/* Overview Cards */}
+            <UsageOverviewCards
+              totalMessages={stats.totalMessages}
+              totalTokens={stats.totalTokens}
+              estimatedCost={stats.estimatedCost}
+              mostUsedModel={stats.mostUsedModel}
+              todayMessages={stats.todayMessages}
+              percentChange={stats.periodComparison.percentChange}
+              averageTokensPerDay={stats.averageTokensPerDay}
+            />
+
+            {/* Charts Row */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <TokenUsageChart dailyTrend={stats.dailyTrend} loading={statsLoading} />
+              <ModelBreakdownChart providerBreakdown={stats.providerBreakdown} loading={statsLoading} />
+            </div>
+
+            {/* Detailed Breakdown Table */}
+            <CostBreakdownTable modelBreakdown={stats.modelBreakdown} loading={statsLoading} />
           </TabsContent>
 
           {/* Default Model Tab */}
