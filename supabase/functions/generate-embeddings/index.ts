@@ -85,8 +85,8 @@ serve(async (req) => {
       });
     }
 
-    if (!table || !['document_chunks', 'chat_document_chunks'].includes(table)) {
-      return new Response(JSON.stringify({ error: 'Invalid table. Must be document_chunks or chat_document_chunks' }), {
+    if (!table || !['document_chunks', 'chat_document_chunks', 'folder_memory'].includes(table)) {
+      return new Response(JSON.stringify({ error: 'Invalid table. Must be document_chunks, chat_document_chunks, or folder_memory' }), {
         status: 400,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
