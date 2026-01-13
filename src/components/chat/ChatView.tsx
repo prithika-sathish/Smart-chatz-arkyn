@@ -79,6 +79,8 @@ export const ChatView = () => {
     streamingModels,
     streamingMessageIds,
     isExtractingMemory,
+    usedFolderMemoryIds,
+    usedDocuments,
     loadMessages,
     sendMessage,
     regenerate,
@@ -449,7 +451,7 @@ export const ChatView = () => {
             {/* Folder Memory Panel */}
             {folderId && memories.length > 0 && (
               <div className="mb-4">
-                <FolderMemoryPanel folderId={folderId} />
+                <FolderMemoryPanel folderId={folderId} usedMemoryIds={usedFolderMemoryIds} />
               </div>
             )}
 
