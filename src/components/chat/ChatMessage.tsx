@@ -83,13 +83,8 @@ export const ChatMessage = memo(({
         {/* Header */}
         <div className="flex items-center gap-2 mb-1.5 text-xs text-muted-foreground">
           <span className="font-medium">
-            {role === 'user' ? 'You' : 'Assistant'}
+            {role === 'user' ? 'You' : (modelInfo?.name || 'AI')}
           </span>
-          {modelInfo && role === 'assistant' && (
-            <span className="inline-flex items-center gap-1 rounded-full glass-glossy-sm px-2 py-0.5">
-              {modelInfo.name}
-            </span>
-          )}
           <span>{format(new Date(createdAt), 'h:mm a')}</span>
         </div>
 
@@ -105,8 +100,8 @@ export const ChatMessage = memo(({
           {role === 'assistant' ? (
             <div className="text-sm leading-relaxed">
               <MarkdownRenderer content={content} />
-              {isStreaming && (
-                <span className="inline-block w-1.5 h-4 bg-primary animate-typing ml-0.5 rounded-sm" />
+              {isStreaming && content.length > 0 && (
+                <span className="inline-block w-1.5 h-4 bg-primary animate-pulse ml-0.5 rounded-sm" />
               )}
             </div>
           ) : (

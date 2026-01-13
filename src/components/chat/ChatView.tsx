@@ -22,6 +22,7 @@ import { toast } from 'sonner';
 import { DEFAULT_MODEL } from '@/lib/models';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { DocumentProcessingProgress } from './DocumentProcessingProgress';
+import { AIProcessingIndicator } from './AIProcessingIndicator';
 
 interface ChatDocument {
   id: string;
@@ -50,6 +51,7 @@ export const ChatView = () => {
     isLoading,
     isStreaming,
     streamingModels,
+    isExtractingMemory,
     loadMessages,
     sendMessage,
     regenerate,
@@ -316,6 +318,7 @@ export const ChatView = () => {
             </div>
 
             <div className="flex items-center gap-3">
+              <AIProcessingIndicator isExtractingMemory={isExtractingMemory} />
               <TokenUsageMeter 
                 totalTokens={tokenUsage.total} 
                 byModel={tokenUsage.byModel}

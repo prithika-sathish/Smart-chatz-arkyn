@@ -44,13 +44,13 @@ export const MarkdownRenderer = ({ content, className }: MarkdownRendererProps) 
             <p className="mb-2 last:mb-0 leading-relaxed">{children}</p>
           ),
           ul: ({ children }) => (
-            <ul className="list-disc list-inside mb-2 space-y-1">{children}</ul>
+            <ul className="list-disc pl-6 mb-2 space-y-1">{children}</ul>
           ),
           ol: ({ children }) => (
-            <ol className="list-decimal list-inside mb-2 space-y-1">{children}</ol>
+            <ol className="list-decimal pl-6 mb-2 space-y-1">{children}</ol>
           ),
           li: ({ children }) => (
-            <li className="text-sm">{children}</li>
+            <li className="text-sm leading-relaxed">{children}</li>
           ),
           code: ({ className: codeClassName, children, ...props }) => {
             const isInline = !codeClassName;
