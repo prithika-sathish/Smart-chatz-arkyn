@@ -92,6 +92,22 @@ export function useFolderMemory(folderId: string | undefined) {
 
       setMemories(prev => [(data as FolderMemory), ...prev]);
       toast.success('Pinned to folder memory');
+      
+      // Trigger embedding generation for semantic search
+      // Fire and forget - don't block the UI
+      supabase.functions.invoke('generate-embeddings', {
+        body: { 
+          chunkIds: [data.id], 
+          table: 'folder_memory' 
+        }
+      }).then(({ error: embedError }) => {
+        if (embedError) {
+          console.warn('Failed to generate embedding for memory:', embedError);
+        } else {
+          console.log('Embedding generated for memory:', data.id);
+        }
+      });
+      
       return data as FolderMemory;
     } catch (error) {
       console.error('Error pinning message:', error);

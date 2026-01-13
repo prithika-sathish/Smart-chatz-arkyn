@@ -14,6 +14,7 @@ interface Message {
 interface DocumentContextResult {
   context: string;
   chunkIds: string[];
+  documentsUsed: string[];
 }
 
 interface TokenUsage {
@@ -172,6 +173,7 @@ async function fetchDocumentContextSemantic(
 ): Promise<DocumentContextResult> {
   const contexts: string[] = [];
   const chunkIds: string[] = [];
+  const documentsUsed = new Set<string>();
   let totalChars = 0;
 
   console.log('[fetchDocumentContextSemantic] Starting semantic search for:', userQuery?.slice(0, 100));
@@ -208,6 +210,7 @@ async function fetchDocumentContextSemantic(
             const text = `[${chunk.document_name}${pageInfo}] (relevance: ${Math.round(chunk.similarity * 100)}%): ${chunk.content}`;
             contexts.push(text);
             chunkIds.push(chunk.id);
+            documentsUsed.add(chunk.document_name);
             totalChars += text.length;
           }
         }
@@ -220,6 +223,7 @@ async function fetchDocumentContextSemantic(
             const text = `[${chunk.document_name}${pageInfo}] (relevance: ${Math.round(chunk.similarity * 100)}%): ${chunk.content}`;
             contexts.push(text);
             chunkIds.push(chunk.id);
+            documentsUsed.add(chunk.document_name);
             totalChars += text.length;
           }
         }
@@ -231,8 +235,8 @@ async function fetchDocumentContextSemantic(
             ? fullContext.substring(0, MAX_CONTEXT_CHARS) + '\n[...truncated]' 
             : fullContext;
           
-          console.log(`[fetchDocumentContextSemantic] Returning semantic results: ${chunkIds.length} chunks, ${finalContext.length} chars`);
-          return { context: finalContext, chunkIds };
+          console.log(`[fetchDocumentContextSemantic] Returning semantic results: ${chunkIds.length} chunks, ${finalContext.length} chars, documents: ${Array.from(documentsUsed).join(', ')}`);
+          return { context: finalContext, chunkIds, documentsUsed: Array.from(documentsUsed) };
         }
       } else if (semanticError) {
         console.log('[fetchDocumentContextSemantic] Semantic search error:', semanticError);
@@ -255,6 +259,7 @@ async function fetchDocumentContextKeyword(
 ): Promise<DocumentContextResult> {
   const contexts: string[] = [];
   const chunkIds: string[] = [];
+  const documentsUsed = new Set<string>();
   let totalChars = 0;
 
   const keywords = userQuery ? extractKeywords(userQuery) : [];
@@ -302,6 +307,7 @@ async function fetchDocumentContextKeyword(
         const text = `[${docName}]: ${chunk.content}`;
         contexts.push(text);
         chunkIds.push(chunk.id);
+        documentsUsed.add(docName);
         totalChars += text.length;
       }
     }
@@ -349,6 +355,7 @@ async function fetchDocumentContextKeyword(
         const text = `[${docName}]: ${chunk.content}`;
         contexts.push(text);
         chunkIds.push(chunk.id);
+        documentsUsed.add(docName);
         totalChars += text.length;
       }
     }
@@ -359,60 +366,134 @@ async function fetchDocumentContextKeyword(
     ? fullContext.substring(0, MAX_CONTEXT_CHARS) + '\n[...truncated]' 
     : fullContext;
 
-  console.log(`[fetchDocumentContextKeyword] Document context: ${chunkIds.length} chunks, ${finalContext.length} chars`);
+  console.log(`[fetchDocumentContextKeyword] Document context: ${chunkIds.length} chunks, ${finalContext.length} chars, documents: ${Array.from(documentsUsed).join(', ')}`);
   
-  return { context: finalContext, chunkIds };
+  return { context: finalContext, chunkIds, documentsUsed: Array.from(documentsUsed) };
 }
 
 // Fetch folder memory - user-pinned important information from previous chats
+// Uses hybrid approach: always include recent memories + boost matching/semantic ones
 async function fetchFolderMemory(
   supabase: any,
   userId: string,
   folderId: string,
   userQuery: string
 ): Promise<string> {
+  const memoryMap = new Map<string, any>();
   const keywords = extractKeywords(userQuery);
   
-  if (keywords.length === 0) {
-    // If no keywords, get recent memories
-    const { data: memories, error } = await supabase
-      .from('folder_memory')
-      .select('category, title, content, model, created_at')
-      .eq('folder_id', folderId)
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false })
-      .limit(8);
-    
-    if (error || !memories?.length) {
-      console.log('[fetchFolderMemory] No memories found or error:', error);
-      return '';
-    }
-    
-    console.log(`[fetchFolderMemory] Found ${memories.length} recent memories`);
-    return memories.map((m: any) => 
-      `[${m.category.toUpperCase()}] ${m.title}: ${m.content}`
-    ).join('\n\n');
-  }
+  console.log('[fetchFolderMemory] Starting hybrid memory search, keywords:', keywords);
   
-  // Search folder memory with relevance
-  const searchQuery = keywords.join(' | ');
-  const { data: memories, error } = await supabase
+  // STEP 1: ALWAYS get recent memories as baseline context
+  // This ensures the AI always knows what's been pinned, regardless of query
+  const { data: recentMemories, error: recentError } = await supabase
     .from('folder_memory')
-    .select('category, title, content, model, created_at')
+    .select('id, category, title, content, created_at')
     .eq('folder_id', folderId)
     .eq('user_id', userId)
-    .textSearch('content_fts', searchQuery, { type: 'websearch' })
     .order('created_at', { ascending: false })
     .limit(10);
   
-  if (error || !memories?.length) {
-    console.log('[fetchFolderMemory] No matching memories found or error:', error);
+  if (recentError) {
+    console.error('[fetchFolderMemory] Error fetching recent memories:', recentError);
+  } else if (recentMemories?.length > 0) {
+    recentMemories.forEach((m: any) => memoryMap.set(m.id, { ...m, priority: 'recent' }));
+    console.log(`[fetchFolderMemory] Loaded ${recentMemories.length} recent memories as baseline`);
+  }
+  
+  // STEP 2: Try semantic search if we have embeddings
+  const queryEmbedding = await generateQueryEmbedding(userQuery);
+  if (queryEmbedding) {
+    try {
+      const { data: semanticMatches, error: semanticError } = await supabase
+        .rpc('semantic_search_folder_memory', {
+          query_embedding: queryEmbedding,
+          match_folder_id: folderId,
+          match_user_id: userId,
+          match_count: 8,
+          similarity_threshold: 0.5
+        });
+      
+      if (semanticError) {
+        console.log('[fetchFolderMemory] Semantic search error:', semanticError);
+      } else if (semanticMatches?.length > 0) {
+        semanticMatches.forEach((m: any) => {
+          // Semantic matches get highest priority
+          memoryMap.set(m.id, { ...m, priority: 'semantic', similarity: m.similarity });
+        });
+        console.log(`[fetchFolderMemory] Semantic search found ${semanticMatches.length} memories`);
+      }
+    } catch (e) {
+      console.log('[fetchFolderMemory] Semantic search exception:', e);
+    }
+  }
+  
+  // STEP 3: If we have keywords, also search in content and titles
+  if (keywords.length > 0) {
+    const searchQuery = keywords.join(' | ');
+    
+    // Search in content using full-text search
+    const { data: matchingContent, error: contentError } = await supabase
+      .from('folder_memory')
+      .select('id, category, title, content, created_at')
+      .eq('folder_id', folderId)
+      .eq('user_id', userId)
+      .textSearch('content_fts', searchQuery, { type: 'websearch' })
+      .limit(8);
+    
+    if (!contentError && matchingContent?.length > 0) {
+      matchingContent.forEach((m: any) => {
+        if (!memoryMap.has(m.id) || memoryMap.get(m.id).priority === 'recent') {
+          memoryMap.set(m.id, { ...m, priority: 'keyword_match' });
+        }
+      });
+      console.log(`[fetchFolderMemory] Keyword content search found ${matchingContent.length} memories`);
+    }
+    
+    // Also search in titles using ILIKE
+    for (const keyword of keywords.slice(0, 3)) {
+      const { data: titleMatches } = await supabase
+        .from('folder_memory')
+        .select('id, category, title, content, created_at')
+        .eq('folder_id', folderId)
+        .eq('user_id', userId)
+        .ilike('title', `%${keyword}%`)
+        .limit(5);
+      
+      if (titleMatches?.length > 0) {
+        titleMatches.forEach((m: any) => {
+          if (!memoryMap.has(m.id) || memoryMap.get(m.id).priority === 'recent') {
+            memoryMap.set(m.id, { ...m, priority: 'title_match' });
+          }
+        });
+      }
+    }
+  }
+  
+  // STEP 4: Sort and format - prioritize by match quality, then recency
+  const allMemories = Array.from(memoryMap.values());
+  
+  // Sort: semantic first, then keyword matches, then title matches, then recent
+  allMemories.sort((a, b) => {
+    const priorityOrder: Record<string, number> = { semantic: 0, keyword_match: 1, title_match: 2, recent: 3 };
+    const aPriority = priorityOrder[a.priority] ?? 3;
+    const bPriority = priorityOrder[b.priority] ?? 3;
+    if (aPriority !== bPriority) return aPriority - bPriority;
+    // Within same priority, sort by recency
+    return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+  });
+  
+  // Limit to prevent context overflow
+  const finalMemories = allMemories.slice(0, 12);
+  
+  if (finalMemories.length === 0) {
+    console.log('[fetchFolderMemory] No memories found for folder');
     return '';
   }
   
-  console.log(`[fetchFolderMemory] Found ${memories.length} relevant memories`);
+  console.log(`[fetchFolderMemory] Returning ${finalMemories.length} memories (priorities: ${finalMemories.map(m => m.priority).join(', ')})`);
   
-  return memories.map((m: any) => 
+  return finalMemories.map((m: any) => 
     `[${m.category.toUpperCase()}] ${m.title}: ${m.content}`
   ).join('\n\n');
 }
@@ -855,7 +936,7 @@ serve(async (req) => {
     console.log('[chat] Model tasks parsed:', Object.fromEntries(modelTasks));
     console.log('[chat] Specific task for', targetModel, ':', specificTask);
 
-    const { context: documentContext, chunkIds } = await fetchDocumentContextSemantic(
+    const { context: documentContext, chunkIds, documentsUsed } = await fetchDocumentContextSemantic(
       supabase, 
       user.id, 
       folderId, 
@@ -896,25 +977,47 @@ DO NOT format text. Just write naturally.`;
 
     // Add folder memory context (from previous chats in this folder)
     if (folderMemoryContext) {
-      systemPrompt += `\n\n=== FOLDER MEMORY (Important information from previous conversations in this project) ===\n${folderMemoryContext}\n\nYou can reference this information when the user asks about previous discussions or related topics.`;
+      systemPrompt += `\n\n=== FOLDER MEMORY (Knowledge Base for this Project) ===
+The following information has been SAVED from previous conversations in this folder.
+This is your persistent memory for this project - you HAVE this information.
+
+${folderMemoryContext}
+
+IMPORTANT: When the user asks about previous discussions, calculations, decisions, ideas, 
+or anything they mentioned before in this folder, you DO have access to this information.
+Do NOT say "I don't have access to previous chats" or "I can't see previous conversations" - 
+this IS your memory. Use it when relevant.`;
     }
 
     if (documentContext) {
-      systemPrompt += `\n\n=== UPLOADED DOCUMENTS ===
+      const sourceFilesList = documentsUsed.length > 0 
+        ? `\nSOURCE FILES BEING REFERENCED: ${documentsUsed.join(', ')}`
+        : '';
+      
+      systemPrompt += `\n\n=== UPLOADED DOCUMENTS ===${sourceFilesList}
 You HAVE ACCESS to the user's uploaded documents. The content has been extracted and is provided below.
 When the user asks about their documents, uploaded files, PDFs, DOCXs, or any file content, you CAN and SHOULD reference this content directly.
 DO NOT say "I can't access documents" or "I don't have access to files" - you have the extracted content right here.
 
 ${documentContext}
 
-IMPORTANT CITATION REQUIREMENTS:
-- When using information from documents, ALWAYS cite the source
+IMPORTANT CITATION AND SOURCE ATTRIBUTION REQUIREMENTS:
+- When using information from documents, ALWAYS cite the source inline
 - Use format: "According to [Document Name, Page X]..." or "(Source: Document Name, Page X)"
 - When asked where information came from, provide specific document and page references
 - Be precise about citations so users can verify information in the original documents
 - If page numbers are shown in the context above, include them in your citations
 
-Use this document content to answer the user's questions about their files. Quote relevant sections when helpful.`;
+SOURCE ATTRIBUTION (REQUIRED):
+At the END of your response, if you used information from any uploaded documents, add a subtle source line:
+---
+Source: [document name(s)]
+
+Example: If you answered using content from "spinny.doc", end with:
+---
+Source: spinny.doc
+
+This helps users know which files contain the information you referenced. Always include this attribution when discussing document content.`;
     }
 
     // For multi-model, potentially modify the user message to be task-specific

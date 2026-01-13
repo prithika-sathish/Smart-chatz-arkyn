@@ -273,6 +273,7 @@ export type Database = {
           content: string
           content_fts: unknown
           created_at: string
+          embedding: string | null
           folder_id: string
           id: string
           metadata: Json | null
@@ -287,6 +288,7 @@ export type Database = {
           content: string
           content_fts?: unknown
           created_at?: string
+          embedding?: string | null
           folder_id: string
           id?: string
           metadata?: Json | null
@@ -301,6 +303,7 @@ export type Database = {
           content?: string
           content_fts?: unknown
           created_at?: string
+          embedding?: string | null
           folder_id?: string
           id?: string
           metadata?: Json | null
@@ -632,6 +635,23 @@ export type Database = {
           id: string
           similarity: number
           source_type: string
+        }[]
+      }
+      semantic_search_folder_memory: {
+        Args: {
+          match_count?: number
+          match_folder_id: string
+          match_user_id: string
+          query_embedding: string
+          similarity_threshold?: number
+        }
+        Returns: {
+          category: string
+          content: string
+          created_at: string
+          id: string
+          similarity: number
+          title: string
         }[]
       }
     }
