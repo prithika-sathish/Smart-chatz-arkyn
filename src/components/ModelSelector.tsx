@@ -26,7 +26,7 @@ export const ModelSelector = ({ value, onChange, className }: ModelSelectorProps
     return acc;
   }, {} as Record<string, typeof AI_MODELS>);
 
-  const providerOrder = ['openai', 'google', 'xai', 'perplexity'] as const;
+  const providerOrder = ['openai', 'openrouter', 'xai', 'perplexity'] as const;
 
   return (
     <Select value={value || DEFAULT_MODEL} onValueChange={onChange}>

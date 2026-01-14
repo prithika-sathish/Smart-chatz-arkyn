@@ -33,19 +33,22 @@ const MAX_CHUNKS = 30;
 const EMBEDDING_MODEL = 'text-embedding-3-small';
 
 // Provider routing - explicit prefix matching
-// OpenRouter: anthropic/, qwen/, mistralai/, meta-llama/, google/
-// Direct: gpt-*, gemini-*, grok-*, sonar-*
+// OpenRouter: anthropic/, qwen/, mistralai/, meta-llama/, google/gemini-*
+// Direct: gpt-*, grok-*, sonar-*
+// DISABLED: Direct Google Gemini (payment blocked) - use OpenRouter instead
 function getProviderFromModel(model: string): 'openai' | 'google' | 'xai' | 'perplexity' | 'openrouter' {
   // OpenRouter prefixes ONLY - explicit list (NO openai/ prefix)
   if (model.startsWith('anthropic/')) return 'openrouter';
   if (model.startsWith('qwen/')) return 'openrouter';
   if (model.startsWith('mistralai/')) return 'openrouter';
   if (model.startsWith('meta-llama/')) return 'openrouter';
-  if (model.startsWith('google/')) return 'openrouter';  // google/gemini-* → OpenRouter
+  if (model.startsWith('google/gemini')) return 'openrouter';  // Explicit: google/gemini-* → OpenRouter
+  
+  // Safety net: route any direct gemini-* to OpenRouter (in case old model IDs are used)
+  if (model.startsWith('gemini')) return 'openrouter';
   
   // Direct providers - NO prefix routing
   if (model.startsWith('gpt')) return 'openai';          // gpt-4o → direct OpenAI
-  if (model.startsWith('gemini')) return 'google';       // gemini-2.0-flash → direct Google
   if (model.startsWith('grok')) return 'xai';            // grok-3 → direct xAI
   if (model.startsWith('sonar')) return 'perplexity';    // sonar → direct Perplexity
   
@@ -601,37 +604,38 @@ async function callOpenAINonStreaming(
   };
 }
 
-async function streamGemini(
-  messages: Message[],
-  model: string,
-  apiKey: string
-): Promise<Response> {
-  const contents = messages
-    .filter(m => m.role !== 'system')
-    .map(m => ({
-      role: m.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: m.content }],
-    }));
-
-  const systemInstruction = messages.find(m => m.role === 'system')?.content;
-
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?key=${apiKey}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents,
-        systemInstruction: systemInstruction ? { parts: [{ text: systemInstruction }] } : undefined,
-        generationConfig: {
-          temperature: 0.7,
-          maxOutputTokens: 8192,
-        },
-      }),
-    }
-  );
-  return response;
-}
+// DISABLED: Direct Google Gemini API - payment blocked, use OpenRouter instead
+// async function streamGemini(
+//   messages: Message[],
+//   model: string,
+//   apiKey: string
+// ): Promise<Response> {
+//   const contents = messages
+//     .filter(m => m.role !== 'system')
+//     .map(m => ({
+//       role: m.role === 'assistant' ? 'model' : 'user',
+//       parts: [{ text: m.content }],
+//     }));
+//
+//   const systemInstruction = messages.find(m => m.role === 'system')?.content;
+//
+//   const response = await fetch(
+//     `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?key=${apiKey}`,
+//     {
+//       method: 'POST',
+//       headers: { 'Content-Type': 'application/json' },
+//       body: JSON.stringify({
+//         contents,
+//         systemInstruction: systemInstruction ? { parts: [{ text: systemInstruction }] } : undefined,
+//         generationConfig: {
+//           temperature: 0.7,
+//           maxOutputTokens: 8192,
+//         },
+//       }),
+//     }
+//   );
+//   return response;
+// }
 
 async function streamGrok(
   messages: Message[],
@@ -1019,9 +1023,10 @@ serve(async (req) => {
       case 'openai':
         apiKey = Deno.env.get('OPENAI_API_KEY');
         break;
-      case 'google':
-        apiKey = Deno.env.get('GEMINI_API_KEY');
-        break;
+      // DISABLED: Direct Google Gemini - payment blocked, use OpenRouter instead
+      // case 'google':
+      //   apiKey = Deno.env.get('GEMINI_API_KEY');
+      //   break;
       case 'xai':
         apiKey = Deno.env.get('GROK_API_KEY');
         break;
@@ -1182,9 +1187,10 @@ This helps users know which files contain the information you referenced. Always
         case 'openai':
           response = await streamOpenAI(contextMessages, targetModel, apiKey);
           break;
-        case 'google':
-          response = await streamGemini(contextMessages, targetModel, apiKey);
-          break;
+        // DISABLED: Direct Google Gemini - payment blocked, use OpenRouter instead
+        // case 'google':
+        //   response = await streamGemini(contextMessages, targetModel, apiKey);
+        //   break;
         case 'xai':
           response = await streamGrok(contextMessages, targetModel, apiKey);
           break;
@@ -1318,11 +1324,12 @@ This helps users know which files contain the information you referenced. Always
       });
     };
 
-    if (provider === 'google' && response.body) {
-      const transformedStream = response.body.pipeThrough(createGeminiTransformStream());
-      const withContext = prependContextEvent(transformedStream);
-      return new Response(withContext, { headers: responseHeaders });
-    }
+    // DISABLED: Direct Google Gemini transform - payment blocked, use OpenRouter instead
+    // if (provider === 'google' && response.body) {
+    //   const transformedStream = response.body.pipeThrough(createGeminiTransformStream());
+    //   const withContext = prependContextEvent(transformedStream);
+    //   return new Response(withContext, { headers: responseHeaders });
+    // }
 
     // For OpenAI-compatible providers (including OpenRouter), pipe through usage extraction
     if (response.body && (provider === 'openai' || provider === 'xai' || provider === 'perplexity' || provider === 'openrouter')) {
