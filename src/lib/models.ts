@@ -63,14 +63,14 @@ export const AI_MODELS: AIModel[] = [
   // === OPENROUTER MODELS ===
   // Anthropic via OpenRouter
   {
-    id: 'anthropic/claude-3.5-sonnet',
+    id: 'anthropic/claude-3.5-sonnet-20241022',
     name: 'Claude 3.5 Sonnet',
     provider: 'openrouter',
     description: 'Best balance of intelligence and speed',
     pricing: { input: 3.00, output: 15.00 },
   },
   {
-    id: 'anthropic/claude-3.5-haiku',
+    id: 'anthropic/claude-3.5-haiku-20241022',
     name: 'Claude 3.5 Haiku',
     provider: 'openrouter',
     description: 'Fastest Claude model',
@@ -78,33 +78,47 @@ export const AI_MODELS: AIModel[] = [
   },
   // Qwen via OpenRouter
   {
-    id: 'qwen/qwen-2.5-72b-instruct',
-    name: 'Qwen 2.5 72B',
+    id: 'qwen/qwen3-coder:free',
+    name: 'Qwen3 Coder (Free)',
     provider: 'openrouter',
-    description: 'Powerful open-source model',
-    pricing: { input: 0.35, output: 0.40 },
+    description: 'Free coding-focused model',
+    pricing: { input: 0, output: 0 },
   },
   {
-    id: 'qwen/qwen-2.5-32b-instruct',
-    name: 'Qwen 2.5 32B',
+    id: 'qwen/qwen3-32b',
+    name: 'Qwen3 32B',
     provider: 'openrouter',
-    description: 'Efficient reasoning model',
+    description: 'Powerful reasoning model',
     pricing: { input: 0.20, output: 0.20 },
   },
-  // Gemini via OpenRouter (fallback)
   {
-    id: 'google/gemini-1.5-pro',
-    name: 'Gemini 1.5 Pro (via OpenRouter)',
+    id: 'qwen/qwen3-14b',
+    name: 'Qwen3 14B',
     provider: 'openrouter',
-    description: 'Gemini via OpenRouter fallback',
-    pricing: { input: 1.25, output: 5.00 },
+    description: 'Efficient balanced model',
+    pricing: { input: 0.10, output: 0.10 },
+  },
+  // Gemini via OpenRouter
+  {
+    id: 'google/gemini-2.5-flash',
+    name: 'Gemini 2.5 Flash',
+    provider: 'openrouter',
+    description: 'Latest fast Gemini model',
+    pricing: { input: 0.10, output: 0.40 },
   },
   {
-    id: 'google/gemini-1.5-flash',
-    name: 'Gemini 1.5 Flash (via OpenRouter)',
+    id: 'google/gemini-2.0-flash-001',
+    name: 'Gemini 2.0 Flash',
     provider: 'openrouter',
-    description: 'Fast Gemini via OpenRouter',
-    pricing: { input: 0.075, output: 0.30 },
+    description: 'Fast multimodal Gemini',
+    pricing: { input: 0.10, output: 0.40 },
+  },
+  {
+    id: 'google/gemini-2.5-pro',
+    name: 'Gemini 2.5 Pro',
+    provider: 'openrouter',
+    description: 'Most capable Gemini model',
+    pricing: { input: 1.25, output: 5.00 },
   },
 ];
 
