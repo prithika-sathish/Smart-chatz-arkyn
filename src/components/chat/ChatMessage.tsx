@@ -1,5 +1,5 @@
 import { useState, memo } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { User, Bot, RefreshCw, Copy, Check, Pin } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -97,12 +97,22 @@ export const ChatMessage = memo(({
               : 'glass-glossy-sm text-foreground rounded-bl-md'
           )}
         >
-          {role === 'assistant' ? (
+        {role === 'assistant' ? (
             <div className="text-sm leading-relaxed">
               <MarkdownRenderer content={content} />
-              {isStreaming && content.length > 0 && (
-                <span className="inline-block w-1.5 h-4 bg-primary animate-pulse ml-0.5 rounded-sm" />
-              )}
+              <AnimatePresence>
+                {isStreaming && content.length > 0 && (
+                  <motion.span
+                    key={`cursor-${id}`}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.15 }}
+                    className="inline-block w-1.5 h-4 bg-primary ml-0.5 rounded-sm"
+                    style={{ animation: 'pulse 1s ease-in-out infinite' }}
+                  />
+                )}
+              </AnimatePresence>
             </div>
           ) : (
             <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">

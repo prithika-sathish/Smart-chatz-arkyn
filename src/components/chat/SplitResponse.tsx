@@ -122,11 +122,21 @@ export const SplitResponse = ({
                   )}
                   style={{ minHeight: 200 }}
                 >
-                  <div className="text-sm leading-relaxed">
+                <div className="text-sm leading-relaxed">
                     <MarkdownRenderer content={response.content} />
-                    {response.isStreaming && response.content.length > 0 && (
-                      <span className="inline-block w-1.5 h-4 bg-primary animate-pulse ml-0.5 rounded-sm" />
-                    )}
+                    <AnimatePresence>
+                      {response.isStreaming && response.content.length > 0 && (
+                        <motion.span
+                          key={`cursor-${response.id}`}
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 0.15 }}
+                          className="inline-block w-1.5 h-4 bg-primary ml-0.5 rounded-sm"
+                          style={{ animation: 'pulse 1s ease-in-out infinite' }}
+                        />
+                      )}
+                    </AnimatePresence>
                   </div>
                 </motion.div>
               </AnimatePresence>

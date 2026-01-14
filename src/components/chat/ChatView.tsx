@@ -133,6 +133,23 @@ export const ChatView = () => {
       .on(
         'postgres_changes',
         {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'chat_documents',
+          filter: `chat_id=eq.${chatId}`,
+        },
+        (payload) => {
+          const newDoc = payload.new as ChatDocument;
+          setChatDocs(prev => {
+            // Avoid duplicates
+            if (prev.some(d => d.id === newDoc.id)) return prev;
+            return [newDoc, ...prev];
+          });
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
           event: 'UPDATE',
           schema: 'public',
           table: 'chat_documents',
@@ -150,6 +167,19 @@ export const ChatView = () => {
               ? { ...d, status: updated.status, processing_stage: updated.processing_stage, error_message: updated.error_message } 
               : d
           ));
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'chat_documents',
+          filter: `chat_id=eq.${chatId}`,
+        },
+        (payload) => {
+          const deleted = payload.old as { id: string };
+          setChatDocs(prev => prev.filter(d => d.id !== deleted.id));
         }
       )
       .subscribe();

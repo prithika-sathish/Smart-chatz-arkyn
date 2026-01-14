@@ -52,70 +52,86 @@ function extractKeywords(text: string): string[] {
 }
 
 // Parse user prompt to extract model-specific tasks
-// Supports patterns like: "@gpt do X @grok do Y", "GPT: X, Grok: Y", "grok tell me X, perplexity check Y"
+// Uses simple position-based splitting for natural language like "gpt do X and grok do Y"
 function parseModelTasks(userMessage: string, models: string[]): Map<string, string> {
   const modelTasks = new Map<string, string>();
   
-  // Model aliases to actual model names
-  const modelAliases: Record<string, string[]> = {
-    'gpt-4o': ['gpt', 'chatgpt', 'openai'],
-    'gpt-4o-mini': ['gpt', 'chatgpt', 'openai'],
-    'gemini-2.0-flash': ['gemini', 'google'],
-    'gemini-1.5-pro': ['gemini', 'google'],
-    'grok-3': ['grok', 'xai'],
-    'grok-3-mini': ['grok', 'xai'],
-    'sonar': ['sonar', 'perplexity'],
-    'sonar-pro': ['sonar', 'perplexity'],
+  // Model name patterns (case-insensitive) - maps patterns to model IDs
+  const modelPatterns: Record<string, RegExp> = {
+    'gpt-4o': /\b(?:gpt|chatgpt|openai)\b/i,
+    'gpt-4o-mini': /\bgpt[-\s]?(?:4o[-\s]?)?mini\b/i,
+    'gemini-2.0-flash': /\b(?:gemini|google)\b/i,
+    'gemini-1.5-pro': /\bgemini[-\s]?1\.?5[-\s]?pro\b/i,
+    'grok-3': /\b(?:grok|xai)\b/i,
+    'grok-3-mini': /\bgrok[-\s]?(?:3[-\s]?)?mini\b/i,
+    'sonar': /\b(?:sonar|perplexity)\b/i,
+    'sonar-pro': /\bsonar[-\s]?pro\b/i,
   };
-  
-  // Build reverse lookup: alias -> model (only for models in the current request)
-  const aliasToModel: Record<string, string> = {};
-  for (const model of models) {
-    const aliases = modelAliases[model] || [];
-    for (const alias of aliases) {
-      aliasToModel[alias.toLowerCase()] = model;
-    }
-  }
-  
-  // All known model aliases for pattern matching
-  const allAliases = 'gpt|chatgpt|openai|gemini|google|grok|xai|sonar|perplexity';
-  
-  // Enhanced pattern for natural language:
-  // Matches: "@gpt write X", "gpt: do X", "grok tell me X", "perplexity, check Y"
-  // Also handles: "hey grok", casual commas, periods between tasks
-  // Uses lookahead to find task boundaries (next model mention or end of string)
-  const pattern = new RegExp(
-    `(?:^|[,;.]\\s*|\\s+)(?:hey\\s+)?@?(${allAliases})\\s*[,:.]?\\s+(.+?)(?=(?:[,;.]\\s*|\\s+)(?:hey\\s+)?@?(?:${allAliases})\\s|$)`,
-    'gi'
-  );
-  
-  const matches = [...userMessage.matchAll(pattern)];
   
   console.log('[parseModelTasks] Input:', userMessage);
   console.log('[parseModelTasks] Models in request:', models);
-  console.log('[parseModelTasks] Matches found:', matches.length);
   
-  for (const match of matches) {
-    const alias = match[1].toLowerCase();
-    const task = match[2]?.trim();
+  // Find all model mentions with their positions
+  interface ModelMention {
+    model: string;
+    start: number;
+    end: number;
+    matchText: string;
+  }
+  
+  const mentions: ModelMention[] = [];
+  
+  for (const model of models) {
+    const pattern = modelPatterns[model];
+    if (!pattern) continue;
     
-    console.log('[parseModelTasks] Match:', { alias, task });
-    
-    if (!task) continue;
-    
-    const targetModel = aliasToModel[alias];
-    if (targetModel) {
-      modelTasks.set(targetModel, task);
-      console.log('[parseModelTasks] Assigned:', targetModel, '->', task);
+    const match = userMessage.match(pattern);
+    if (match && match.index !== undefined) {
+      mentions.push({
+        model,
+        start: match.index,
+        end: match.index + match[0].length,
+        matchText: match[0]
+      });
     }
   }
   
-  // If we found tasks, mark unmentioned models with a special flag
+  // Sort by position in message
+  mentions.sort((a, b) => a.start - b.start);
+  
+  console.log('[parseModelTasks] Mentions found:', mentions.map(m => ({ model: m.model, pos: m.start })));
+  
+  // If we found at least 2 different model mentions, split tasks between them
+  if (mentions.length >= 2) {
+    for (let i = 0; i < mentions.length; i++) {
+      const current = mentions[i];
+      const next = mentions[i + 1];
+      
+      // Extract text from after this model mention to before the next one
+      const taskStart = current.end;
+      const taskEnd = next ? next.start : userMessage.length;
+      
+      let task = userMessage.slice(taskStart, taskEnd).trim();
+      
+      // Clean up leading connectors like ":", ",", "and", "i want you to", etc.
+      task = task
+        .replace(/^[\s,;:.]+/, '')
+        .replace(/^(and|or|also|then|i want you to|please|can you|could you)\s+/i, '')
+        .replace(/[\s,;:.]+$/, '')
+        .trim();
+      
+      if (task) {
+        modelTasks.set(current.model, task);
+        console.log('[parseModelTasks] Assigned:', current.model, '->', task.slice(0, 50) + (task.length > 50 ? '...' : ''));
+      }
+    }
+  }
+  
+  // If we found tasks for at least one model, mark others as no specific task
   if (modelTasks.size > 0) {
     for (const model of models) {
       if (!modelTasks.has(model)) {
-        // Model wasn't specifically addressed - give it a note
-        modelTasks.set(model, `[NO_SPECIFIC_TASK]`);
+        modelTasks.set(model, '[NO_SPECIFIC_TASK]');
       }
     }
     return modelTasks;
@@ -963,19 +979,13 @@ serve(async (req) => {
 
     let systemPrompt = `You are a helpful AI assistant. Be concise, accurate, and friendly.
 
-CRITICAL FORMATTING RULES - YOU MUST FOLLOW THESE EXACTLY:
-1. NEVER use asterisks (*) for any purpose - no bold, no italics, no bullet points with asterisks
-2. NEVER use hash symbols (#) for headers or any other purpose
-3. NEVER use backticks (\`) for code - just write code normally
-4. NEVER use markdown formatting of any kind
-5. Write in plain, natural conversational text only
-6. Use numbers (1. 2. 3.) for ordered lists if absolutely necessary
-7. Use simple dashes (-) or the word "bullet" for unordered lists if needed
-8. Use line breaks and spacing for structure
-9. Speak naturally like a human in casual conversation
-10. If you need to emphasize something, rephrase it or use CAPS sparingly
+You may use markdown formatting when it helps readability:
+- Use **bold** for emphasis on key terms
+- Use headers (## or ###) to organize longer responses
+- Use bullet points or numbered lists for multiple items
+- Use code blocks (\`code\`) for technical terms or code snippets
 
-DO NOT format text. Just write naturally.`;
+Keep responses natural and conversational while using formatting to improve clarity.`;
 
     // If using multiple models and tasks were assigned, add context
     if (models.length > 1) {
@@ -1149,28 +1159,41 @@ This helps users know which files contain the information you referenced. Always
 
     // Helper to prepend context_used event to any stream
     const prependContextEvent = (stream: ReadableStream<Uint8Array>) => {
-      let sentContext = false;
+      let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+      let readerAcquired = false;
+      
       return new ReadableStream({
-        async start(controller) {
+        start(controller) {
+          // Prepend the context event immediately
           controller.enqueue(contextEventBytes);
-          sentContext = true;
         },
         async pull(controller) {
-          const reader = stream.getReader();
+          // Acquire reader only once
+          if (!readerAcquired) {
+            reader = stream.getReader();
+            readerAcquired = true;
+          }
+          
+          if (!reader) {
+            controller.close();
+            return;
+          }
+          
           try {
-            while (true) {
-              const { done, value } = await reader.read();
-              if (done) {
-                controller.close();
-                break;
-              }
-              controller.enqueue(value);
+            const { done, value } = await reader.read();
+            if (done) {
+              controller.close();
+              return;
             }
-          } finally {
-            reader.releaseLock();
+            controller.enqueue(value);
+          } catch (e) {
+            controller.error(e);
           }
         },
         cancel() {
+          if (reader) {
+            reader.releaseLock();
+          }
           stream.cancel();
         }
       });
