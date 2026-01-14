@@ -1,7 +1,7 @@
 export interface AIModel {
   id: string;
   name: string;
-  provider: 'openai' | 'google' | 'xai' | 'perplexity';
+  provider: 'openai' | 'google' | 'xai' | 'perplexity' | 'openrouter';
   description: string;
   pricing: {
     input: number;   // $ per 1M input tokens
@@ -10,7 +10,8 @@ export interface AIModel {
 }
 
 export const AI_MODELS: AIModel[] = [
-  // OpenAI Models
+  // === DIRECT PROVIDERS ===
+  // OpenAI (Direct)
   {
     id: 'gpt-4o',
     name: 'GPT-4o',
@@ -25,7 +26,7 @@ export const AI_MODELS: AIModel[] = [
     description: 'Fast and efficient',
     pricing: { input: 0.15, output: 0.60 },
   },
-  // Google Models
+  // Google (Direct)
   {
     id: 'gemini-2.0-flash',
     name: 'Gemini 2.0 Flash',
@@ -40,7 +41,7 @@ export const AI_MODELS: AIModel[] = [
     description: 'Powerful reasoning',
     pricing: { input: 1.25, output: 5.00 },
   },
-  // xAI Models
+  // xAI (Direct)
   {
     id: 'grok-3',
     name: 'Grok 3',
@@ -55,7 +56,7 @@ export const AI_MODELS: AIModel[] = [
     description: 'Fast thinking mode',
     pricing: { input: 0.30, output: 0.50 },
   },
-  // Perplexity Models
+  // Perplexity (Direct)
   {
     id: 'sonar',
     name: 'Perplexity Sonar',
@@ -69,6 +70,53 @@ export const AI_MODELS: AIModel[] = [
     provider: 'perplexity',
     description: 'Multi-step reasoning with citations',
     pricing: { input: 3.00, output: 15.00 },
+  },
+  
+  // === OPENROUTER MODELS ===
+  // Anthropic via OpenRouter
+  {
+    id: 'anthropic/claude-3.5-sonnet',
+    name: 'Claude 3.5 Sonnet',
+    provider: 'openrouter',
+    description: 'Best balance of intelligence and speed',
+    pricing: { input: 3.00, output: 15.00 },
+  },
+  {
+    id: 'anthropic/claude-3.5-haiku',
+    name: 'Claude 3.5 Haiku',
+    provider: 'openrouter',
+    description: 'Fastest Claude model',
+    pricing: { input: 0.80, output: 4.00 },
+  },
+  // Qwen via OpenRouter
+  {
+    id: 'qwen/qwen-2.5-72b-instruct',
+    name: 'Qwen 2.5 72B',
+    provider: 'openrouter',
+    description: 'Powerful open-source model',
+    pricing: { input: 0.35, output: 0.40 },
+  },
+  {
+    id: 'qwen/qwen-2.5-32b-instruct',
+    name: 'Qwen 2.5 32B',
+    provider: 'openrouter',
+    description: 'Efficient reasoning model',
+    pricing: { input: 0.20, output: 0.20 },
+  },
+  // Gemini via OpenRouter (fallback)
+  {
+    id: 'google/gemini-1.5-pro',
+    name: 'Gemini 1.5 Pro (via OpenRouter)',
+    provider: 'openrouter',
+    description: 'Gemini via OpenRouter fallback',
+    pricing: { input: 1.25, output: 5.00 },
+  },
+  {
+    id: 'google/gemini-1.5-flash',
+    name: 'Gemini 1.5 Flash (via OpenRouter)',
+    provider: 'openrouter',
+    description: 'Fast Gemini via OpenRouter',
+    pricing: { input: 0.075, output: 0.30 },
   },
 ];
 
@@ -86,6 +134,8 @@ export const getProviderColor = (provider: string): string => {
       return 'text-purple-500';
     case 'perplexity':
       return 'text-cyan-500';
+    case 'openrouter':
+      return 'text-orange-500';
     default:
       return 'text-muted-foreground';
   }
@@ -101,6 +151,8 @@ export const getProviderName = (provider: string): string => {
       return 'xAI';
     case 'perplexity':
       return 'Perplexity';
+    case 'openrouter':
+      return 'OpenRouter';
     default:
       return provider;
   }

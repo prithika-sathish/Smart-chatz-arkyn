@@ -28,15 +28,27 @@ interface ModelTask {
   task: string;
 }
 
-const MAX_CONTEXT_CHARS = 24000; // Increased for better document coverage
-const MAX_CHUNKS = 30; // Increased for semantic search
+const MAX_CONTEXT_CHARS = 24000;
+const MAX_CHUNKS = 30;
 const EMBEDDING_MODEL = 'text-embedding-3-small';
 
-function getProviderFromModel(model: string): 'openai' | 'google' | 'xai' | 'perplexity' {
-  if (model.startsWith('gpt')) return 'openai';
-  if (model.startsWith('gemini')) return 'google';
-  if (model.startsWith('grok')) return 'xai';
-  if (model.startsWith('sonar')) return 'perplexity';
+// Provider routing - explicit prefix matching
+// OpenRouter: anthropic/, qwen/, mistralai/, meta-llama/, google/
+// Direct: gpt-*, gemini-*, grok-*, sonar-*
+function getProviderFromModel(model: string): 'openai' | 'google' | 'xai' | 'perplexity' | 'openrouter' {
+  // OpenRouter prefixes ONLY - explicit list (NO openai/ prefix)
+  if (model.startsWith('anthropic/')) return 'openrouter';
+  if (model.startsWith('qwen/')) return 'openrouter';
+  if (model.startsWith('mistralai/')) return 'openrouter';
+  if (model.startsWith('meta-llama/')) return 'openrouter';
+  if (model.startsWith('google/')) return 'openrouter';  // google/gemini-* → OpenRouter
+  
+  // Direct providers - NO prefix routing
+  if (model.startsWith('gpt')) return 'openai';          // gpt-4o → direct OpenAI
+  if (model.startsWith('gemini')) return 'google';       // gemini-2.0-flash → direct Google
+  if (model.startsWith('grok')) return 'xai';            // grok-3 → direct xAI
+  if (model.startsWith('sonar')) return 'perplexity';    // sonar → direct Perplexity
+  
   return 'openai'; // default
 }
 
@@ -51,27 +63,33 @@ function extractKeywords(text: string): string[] {
     .slice(0, 8);
 }
 
-// Parse user prompt to extract model-specific tasks
-// Uses simple position-based splitting for natural language like "gpt do X and grok do Y"
+// Parse user prompt to extract model-specific tasks using matchAll for all occurrences
 function parseModelTasks(userMessage: string, models: string[]): Map<string, string> {
   const modelTasks = new Map<string, string>();
   
-  // Model name patterns (case-insensitive) - maps patterns to model IDs
+  // Model name patterns (case-insensitive, global) - maps patterns to model IDs
   const modelPatterns: Record<string, RegExp> = {
-    'gpt-4o': /\b(?:gpt|chatgpt|openai)\b/i,
-    'gpt-4o-mini': /\bgpt[-\s]?(?:4o[-\s]?)?mini\b/i,
-    'gemini-2.0-flash': /\b(?:gemini|google)\b/i,
-    'gemini-1.5-pro': /\bgemini[-\s]?1\.?5[-\s]?pro\b/i,
-    'grok-3': /\b(?:grok|xai)\b/i,
-    'grok-3-mini': /\bgrok[-\s]?(?:3[-\s]?)?mini\b/i,
-    'sonar': /\b(?:sonar|perplexity)\b/i,
-    'sonar-pro': /\bsonar[-\s]?pro\b/i,
+    'gpt-4o': /\b(?:gpt|chatgpt|openai)(?![-\s]?mini)\b/gi,
+    'gpt-4o-mini': /\bgpt[-\s]?(?:4o[-\s]?)?mini\b/gi,
+    'gemini-2.0-flash': /\b(?:gemini|google)(?![-\s]?1\.?5)\b/gi,
+    'gemini-1.5-pro': /\bgemini[-\s]?1\.?5[-\s]?pro\b/gi,
+    'grok-3': /\b(?:grok|xai)(?![-\s]?mini)\b/gi,
+    'grok-3-mini': /\bgrok[-\s]?(?:3[-\s]?)?mini\b/gi,
+    'sonar': /\b(?:sonar|perplexity)(?![-\s]?pro)\b/gi,
+    'sonar-pro': /\bsonar[-\s]?pro\b/gi,
+    // OpenRouter models
+    'anthropic/claude-3.5-sonnet': /\b(?:claude|anthropic)(?![-\s]?haiku)\b/gi,
+    'anthropic/claude-3.5-haiku': /\bclaude[-\s]?(?:3\.?5[-\s]?)?haiku\b/gi,
+    'qwen/qwen-2.5-72b-instruct': /\bqwen(?![-\s]?32)\b/gi,
+    'qwen/qwen-2.5-32b-instruct': /\bqwen[-\s]?32\b/gi,
+    'google/gemini-1.5-pro': /\bgoogle\/gemini\b/gi,
+    'google/gemini-1.5-flash': /\bgoogle\/gemini[-\s]?flash\b/gi,
   };
   
   console.log('[parseModelTasks] Input:', userMessage);
   console.log('[parseModelTasks] Models in request:', models);
   
-  // Find all model mentions with their positions
+  // Find all model mentions with their positions using matchAll
   interface ModelMention {
     model: string;
     start: number;
@@ -85,14 +103,17 @@ function parseModelTasks(userMessage: string, models: string[]): Map<string, str
     const pattern = modelPatterns[model];
     if (!pattern) continue;
     
-    const match = userMessage.match(pattern);
-    if (match && match.index !== undefined) {
-      mentions.push({
-        model,
-        start: match.index,
-        end: match.index + match[0].length,
-        matchText: match[0]
-      });
+    // Use matchAll to find ALL occurrences
+    const matches = [...userMessage.matchAll(pattern)];
+    for (const match of matches) {
+      if (match.index !== undefined) {
+        mentions.push({
+          model,
+          start: match.index,
+          end: match.index + match[0].length,
+          matchText: match[0]
+        });
+      }
     }
   }
   
@@ -137,7 +158,7 @@ function parseModelTasks(userMessage: string, models: string[]): Map<string, str
     return modelTasks;
   }
   
-  // No model-specific tasks found - all models get the same message
+  // FALLBACK: No model-specific tasks found - all models get the same message
   for (const model of models) {
     modelTasks.set(model, userMessage);
   }
@@ -208,13 +229,12 @@ async function fetchDocumentContextSemantic(
           match_user_id: userId,
           match_chat_id: chatId || null,
           match_count: MAX_CHUNKS,
-          similarity_threshold: 0.55, // Lower threshold for better recall
+          similarity_threshold: 0.55,
         });
 
       if (!semanticError && semanticResults?.length > 0) {
         console.log(`[fetchDocumentContextSemantic] Semantic search found ${semanticResults.length} chunks`);
         
-        // Group by source type for better organization
         const folderChunks = semanticResults.filter((c: any) => c.source_type === 'folder');
         const chatChunks = semanticResults.filter((c: any) => c.source_type === 'chat');
 
@@ -244,7 +264,6 @@ async function fetchDocumentContextSemantic(
           }
         }
 
-        // If we got good semantic results, return them
         if (chunkIds.length > 0) {
           const fullContext = contexts.join('\n');
           const finalContext = fullContext.length > MAX_CONTEXT_CHARS 
@@ -260,7 +279,6 @@ async function fetchDocumentContextSemantic(
     }
   }
 
-  // Fall back to keyword search if semantic search didn't work or no embeddings
   console.log('[fetchDocumentContextSemantic] Falling back to keyword search...');
   return fetchDocumentContextKeyword(supabase, userId, folderId, chatId, userQuery);
 }
@@ -393,7 +411,6 @@ interface FolderMemoryResult {
 }
 
 // Fetch folder memory - user-pinned important information from previous chats
-// Uses hybrid approach: always include recent memories + boost matching/semantic ones
 async function fetchFolderMemory(
   supabase: any,
   userId: string,
@@ -405,8 +422,6 @@ async function fetchFolderMemory(
   
   console.log('[fetchFolderMemory] Starting hybrid memory search, keywords:', keywords);
   
-  // STEP 1: ALWAYS get recent memories as baseline context
-  // This ensures the AI always knows what's been pinned, regardless of query
   const { data: recentMemories, error: recentError } = await supabase
     .from('folder_memory')
     .select('id, category, title, content, created_at')
@@ -422,7 +437,6 @@ async function fetchFolderMemory(
     console.log(`[fetchFolderMemory] Loaded ${recentMemories.length} recent memories as baseline`);
   }
   
-  // STEP 2: Try semantic search if we have embeddings
   const queryEmbedding = await generateQueryEmbedding(userQuery);
   if (queryEmbedding) {
     try {
@@ -439,7 +453,6 @@ async function fetchFolderMemory(
         console.log('[fetchFolderMemory] Semantic search error:', semanticError);
       } else if (semanticMatches?.length > 0) {
         semanticMatches.forEach((m: any) => {
-          // Semantic matches get highest priority
           memoryMap.set(m.id, { ...m, priority: 'semantic', similarity: m.similarity });
         });
         console.log(`[fetchFolderMemory] Semantic search found ${semanticMatches.length} memories`);
@@ -449,11 +462,9 @@ async function fetchFolderMemory(
     }
   }
   
-  // STEP 3: If we have keywords, also search in content and titles
   if (keywords.length > 0) {
     const searchQuery = keywords.join(' | ');
     
-    // Search in content using full-text search
     const { data: matchingContent, error: contentError } = await supabase
       .from('folder_memory')
       .select('id, category, title, content, created_at')
@@ -471,7 +482,6 @@ async function fetchFolderMemory(
       console.log(`[fetchFolderMemory] Keyword content search found ${matchingContent.length} memories`);
     }
     
-    // Also search in titles using ILIKE
     for (const keyword of keywords.slice(0, 3)) {
       const { data: titleMatches } = await supabase
         .from('folder_memory')
@@ -491,20 +501,16 @@ async function fetchFolderMemory(
     }
   }
   
-  // STEP 4: Sort and format - prioritize by match quality, then recency
   const allMemories = Array.from(memoryMap.values());
   
-  // Sort: semantic first, then keyword matches, then title matches, then recent
   allMemories.sort((a, b) => {
     const priorityOrder: Record<string, number> = { semantic: 0, keyword_match: 1, title_match: 2, recent: 3 };
     const aPriority = priorityOrder[a.priority] ?? 3;
     const bPriority = priorityOrder[b.priority] ?? 3;
     if (aPriority !== bPriority) return aPriority - bPriority;
-    // Within same priority, sort by recency
     return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
   });
   
-  // Limit to prevent context overflow
   const finalMemories = allMemories.slice(0, 12);
   
   if (finalMemories.length === 0) {
@@ -563,6 +569,38 @@ async function streamOpenAI(
   return response;
 }
 
+// Non-streaming OpenAI call for report generation
+async function callOpenAINonStreaming(
+  messages: Message[],
+  model: string,
+  apiKey: string
+): Promise<{ content: string; usage: TokenUsage }> {
+  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model,
+      messages,
+      stream: false,
+    }),
+  });
+  
+  if (!response.ok) {
+    const errorText = await response.text();
+    console.error('OpenAI non-streaming error:', response.status, errorText);
+    throw new Error(`OpenAI error: ${response.status}`);
+  }
+  
+  const data = await response.json();
+  return {
+    content: data.choices[0].message.content,
+    usage: data.usage || { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+  };
+}
+
 async function streamGemini(
   messages: Message[],
   model: string,
@@ -616,26 +654,21 @@ async function streamGrok(
   return response;
 }
 
-// Sanitize messages for Perplexity API - requires strict user/assistant alternation
+// Sanitize messages for Perplexity API
 function sanitizeMessagesForPerplexity(messages: Message[]): Message[] {
   const sanitized: Message[] = [];
   let lastNonSystemRole: string | null = null;
   
   for (const msg of messages) {
-    // System messages can appear at the start
     if (msg.role === 'system') {
-      // Only allow system messages at the beginning
       if (sanitized.length === 0 || sanitized.every(m => m.role === 'system')) {
         sanitized.push({ ...msg });
         continue;
       }
-      // Skip system messages that appear after user/assistant messages
       continue;
     }
     
-    // For user/assistant, ensure alternation
     if (msg.role === lastNonSystemRole) {
-      // Merge consecutive same-role messages
       const lastIndex = sanitized.length - 1;
       if (lastIndex >= 0 && sanitized[lastIndex].role === msg.role) {
         sanitized[lastIndex] = {
@@ -649,13 +682,10 @@ function sanitizeMessagesForPerplexity(messages: Message[]): Message[] {
     }
   }
   
-  // Perplexity requires the conversation to end with a user message
-  // Remove trailing assistant messages if any
   while (sanitized.length > 0 && sanitized[sanitized.length - 1].role === 'assistant') {
     sanitized.pop();
   }
   
-  // If we have no user message at the end, something is wrong - just return original
   if (sanitized.length === 0 || sanitized[sanitized.length - 1].role !== 'user') {
     console.warn('[Perplexity] Could not sanitize messages to end with user, using original');
     return messages.filter(m => m.role !== 'system' || messages.indexOf(m) === 0);
@@ -671,13 +701,8 @@ async function streamPerplexity(
   apiKey: string
 ): Promise<Response> {
   console.log('[Perplexity] Calling API with model:', model);
-  console.log('[Perplexity] API key present:', !!apiKey, 'length:', apiKey?.length);
-  console.log('[Perplexity] Messages count:', messages.length);
   
-  // Sanitize messages to ensure proper alternation
   const sanitizedMessages = sanitizeMessagesForPerplexity(messages);
-  
-  // Perplexity requires specific model names
   const perplexityModel = model === 'sonar' ? 'sonar' : model === 'sonar-pro' ? 'sonar-pro' : model;
   
   const requestBody = {
@@ -685,8 +710,6 @@ async function streamPerplexity(
     messages: sanitizedMessages,
     stream: true,
   };
-  
-  console.log('[Perplexity] Request body:', JSON.stringify(requestBody, null, 2));
   
   const response = await fetch('https://api.perplexity.ai/chat/completions', {
     method: 'POST',
@@ -698,7 +721,6 @@ async function streamPerplexity(
   });
   
   console.log('[Perplexity] Response status:', response.status);
-  console.log('[Perplexity] Response headers:', Object.fromEntries(response.headers.entries()));
   
   if (response.status === 401) {
     const errorText = await response.text();
@@ -722,6 +744,85 @@ async function streamPerplexity(
   }
   
   return response;
+}
+
+// OpenRouter streaming - supports Anthropic, Qwen, Mistral, Meta, Google models
+async function streamOpenRouter(
+  messages: Message[],
+  model: string,
+  apiKey: string
+): Promise<Response> {
+  console.log('[OpenRouter] Calling API with model:', model);
+  
+  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+      'HTTP-Referer': Deno.env.get('OPENROUTER_HTTP_REFERER') || '',
+      'X-Title': Deno.env.get('OPENROUTER_APP_TITLE') || 'AI Chat',
+    },
+    body: JSON.stringify({
+      model,
+      messages: messages.map(m => ({ role: m.role, content: m.content })),
+      stream: true,
+    }),
+  });
+  
+  console.log('[OpenRouter] Response status:', response.status);
+  
+  // Validate response BEFORE returning stream
+  if (!response.ok) {
+    const errorText = await response.text();
+    console.error('[OpenRouter] Error:', response.status, errorText);
+    
+    if (response.status === 401) {
+      throw new Error('INVALID_API_KEY');
+    }
+    if (response.status === 429) {
+      throw new Error('RATE_LIMITED');
+    }
+    if (response.status === 402) {
+      throw new Error('QUOTA_EXCEEDED');
+    }
+    throw new Error(`OPENROUTER_ERROR: ${response.status} - ${errorText}`);
+  }
+  
+  return response;
+}
+
+// Non-streaming OpenRouter call for report generation
+async function callOpenRouterNonStreaming(
+  messages: Message[],
+  model: string,
+  apiKey: string
+): Promise<{ content: string; usage: TokenUsage }> {
+  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+      'HTTP-Referer': Deno.env.get('OPENROUTER_HTTP_REFERER') || '',
+      'X-Title': Deno.env.get('OPENROUTER_APP_TITLE') || 'AI Chat',
+    },
+    body: JSON.stringify({
+      model,
+      messages: messages.map(m => ({ role: m.role, content: m.content })),
+      stream: false,
+    }),
+  });
+  
+  if (!response.ok) {
+    const errorText = await response.text();
+    console.error('[OpenRouter] Non-streaming error:', response.status, errorText);
+    throw new Error(`OpenRouter error: ${response.status}`);
+  }
+  
+  const data = await response.json();
+  return {
+    content: data.choices[0].message.content,
+    usage: data.usage || { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+  };
 }
 
 // Transform Gemini streaming response to OpenAI format and extract usage
@@ -748,7 +849,6 @@ function createGeminiTransformStream(): TransformStream {
             const parsed = JSON.parse(jsonStr);
             const content = parsed?.candidates?.[0]?.content?.parts?.[0]?.text;
             
-            // Capture usage metadata from Gemini response
             if (parsed?.usageMetadata) {
               usage = {
                 prompt_tokens: parsed.usageMetadata.promptTokenCount || 0,
@@ -773,7 +873,6 @@ function createGeminiTransformStream(): TransformStream {
       }
     },
     flush(controller) {
-      // Send usage data as a special event before DONE
       if (usage) {
         const usageEvent = `data: ${JSON.stringify({ type: 'usage', usage })}\n\n`;
         controller.enqueue(new TextEncoder().encode(usageEvent));
@@ -793,7 +892,6 @@ function createUsageExtractionStream(provider: string): TransformStream {
       const text = new TextDecoder().decode(chunk);
       buffer += text;
       
-      // Process line by line
       let newlineIndex: number;
       while ((newlineIndex = buffer.indexOf('\n')) !== -1) {
         const line = buffer.slice(0, newlineIndex);
@@ -809,7 +907,6 @@ function createUsageExtractionStream(provider: string): TransformStream {
           const jsonStr = trimmed.slice(6).trim();
           
           if (jsonStr === '[DONE]') {
-            // Before sending DONE, send usage if we have it
             if (usage) {
               const usageEvent = `data: ${JSON.stringify({ type: 'usage', usage })}\n\n`;
               controller.enqueue(new TextEncoder().encode(usageEvent));
@@ -822,7 +919,6 @@ function createUsageExtractionStream(provider: string): TransformStream {
           try {
             const parsed = JSON.parse(jsonStr);
             
-            // Capture usage from final chunk (OpenAI/xAI/Perplexity format)
             if (parsed.usage) {
               usage = {
                 prompt_tokens: parsed.usage.prompt_tokens || 0,
@@ -836,12 +932,10 @@ function createUsageExtractionStream(provider: string): TransformStream {
           }
         }
         
-        // Pass through the original line
         controller.enqueue(new TextEncoder().encode(line + '\n'));
       }
     },
     flush(controller) {
-      // Flush any remaining buffer
       if (buffer.trim()) {
         controller.enqueue(new TextEncoder().encode(buffer));
       }
@@ -871,7 +965,6 @@ serve(async (req) => {
       { global: { headers: { Authorization: authHeader } } }
     );
 
-    // Service role client for usage tracking
     const serviceSupabase = createClient(
       Deno.env.get('SUPABASE_URL')!,
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -885,7 +978,6 @@ serve(async (req) => {
       });
     }
 
-    // Rate limiting: Get usage atomically
     const { data: usage, error: usageError } = await serviceSupabase
       .rpc('get_user_usage', { p_user_id: user.id });
 
@@ -894,7 +986,6 @@ serve(async (req) => {
     }
 
     if (usage) {
-      // Check message limit
       if (usage.messages_today >= usage.messages_limit) {
         return new Response(JSON.stringify({ 
           error: 'Daily message limit reached. Try again tomorrow.',
@@ -903,13 +994,10 @@ serve(async (req) => {
       }
     }
 
-    const { messages, model = 'gpt-4o', folderId, chatId, reuseChunkIds, currentModel } = await req.json();
-    console.log('[chat] Request received - model:', model, 'currentModel:', currentModel, 'chatId:', chatId, 'folderId:', folderId);
+    const { messages, model = 'gpt-4o', folderId, chatId, reuseChunkIds, currentModel, stream = true } = await req.json();
+    console.log('[chat] Request received - model:', model, 'currentModel:', currentModel, 'chatId:', chatId, 'folderId:', folderId, 'stream:', stream);
 
-    // Check multi-model limit
     const models = Array.isArray(model) ? model : [model];
-    
-    // Use currentModel if provided (for multi-model task routing), otherwise use first model
     const targetModel = currentModel || models[0];
     console.log('[chat] Target model for this request:', targetModel);
     
@@ -940,11 +1028,15 @@ serve(async (req) => {
       case 'perplexity':
         apiKey = Deno.env.get('PERPLEXITY_API_KEY');
         break;
+      case 'openrouter':
+        apiKey = Deno.env.get('OPENROUTER_API_KEY');
+        break;
     }
 
     if (!apiKey) {
+      const keyName = provider === 'openrouter' ? 'OPENROUTER_API_KEY' : `${provider.toUpperCase()}_API_KEY`;
       console.error(`API key not configured for provider: ${provider}`);
-      return new Response(JSON.stringify({ error: `${provider.toUpperCase()}_API_KEY not configured` }), {
+      return new Response(JSON.stringify({ error: `${keyName} not configured. Please add it to secrets.` }), {
         status: 500,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
@@ -952,9 +1044,7 @@ serve(async (req) => {
 
     const latestUserMessage = [...messages].reverse().find((m: Message) => m.role === 'user')?.content || '';
 
-    // Parse model-specific tasks from the user message
     const modelTasks = parseModelTasks(latestUserMessage, models);
-    // Get the specific task for the TARGET model (not models[0])
     const specificTask = modelTasks.get(targetModel) || latestUserMessage;
     
     console.log('[chat] Model tasks parsed:', Object.fromEntries(modelTasks));
@@ -968,7 +1058,6 @@ serve(async (req) => {
       latestUserMessage
     );
 
-    // Fetch folder memory (pinned insights from previous chats)
     let folderMemoryContext = '';
     let usedFolderMemoryIds: string[] = [];
     if (folderId) {
@@ -987,7 +1076,6 @@ You may use markdown formatting when it helps readability:
 
 Keep responses natural and conversational while using formatting to improve clarity.`;
 
-    // If using multiple models and tasks were assigned, add context
     if (models.length > 1) {
       if (specificTask === '[NO_SPECIFIC_TASK]') {
         systemPrompt += `\n\nNote: The user addressed other AI models specifically in their message but did not assign you a task. You may provide a brief acknowledgment or stay silent. Do NOT perform tasks meant for other models.`;
@@ -996,7 +1084,6 @@ Keep responses natural and conversational while using formatting to improve clar
       }
     }
 
-    // Add folder memory context (from previous chats in this folder)
     if (folderMemoryContext) {
       systemPrompt += `\n\n=== FOLDER MEMORY (Knowledge Base for this Project) ===
 The following information has been SAVED from previous conversations in this folder.
@@ -1041,10 +1128,8 @@ Source: spinny.doc
 This helps users know which files contain the information you referenced. Always include this attribution when discussing document content.`;
     }
 
-    // For multi-model, potentially modify the user message to be task-specific
     const modifiedMessages = [...messages];
     if (models.length > 1 && specificTask !== latestUserMessage) {
-      // Find and modify the last user message
       for (let i = modifiedMessages.length - 1; i >= 0; i--) {
         if (modifiedMessages[i].role === 'user') {
           modifiedMessages[i] = { ...modifiedMessages[i], content: specificTask };
@@ -1058,6 +1143,39 @@ This helps users know which files contain the information you referenced. Always
       ...modifiedMessages.slice(-20),
     ];
 
+    // NON-STREAMING MODE - for report generation
+    if (!stream) {
+      console.log('[chat] Non-streaming mode - returning JSON response');
+      
+      try {
+        let result: { content: string; usage: TokenUsage };
+        
+        switch (provider) {
+          case 'openai':
+            result = await callOpenAINonStreaming(contextMessages, targetModel, apiKey);
+            break;
+          case 'openrouter':
+            result = await callOpenRouterNonStreaming(contextMessages, targetModel, apiKey);
+            break;
+          default:
+            // For other providers, fall back to OpenAI
+            result = await callOpenAINonStreaming(contextMessages, 'gpt-4o', Deno.env.get('OPENAI_API_KEY')!);
+        }
+        
+        return new Response(
+          JSON.stringify({ content: result.content, usage: result.usage }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      } catch (e) {
+        console.error('[chat] Non-streaming error:', e);
+        return new Response(
+          JSON.stringify({ error: e instanceof Error ? e.message : 'Unknown error' }),
+          { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+    }
+
+    // STREAMING MODE
     let response: Response;
     try {
       switch (provider) {
@@ -1072,6 +1190,9 @@ This helps users know which files contain the information you referenced. Always
           break;
         case 'perplexity':
           response = await streamPerplexity(contextMessages, targetModel, apiKey);
+          break;
+        case 'openrouter':
+          response = await streamOpenRouter(contextMessages, targetModel, apiKey);
           break;
         default:
           response = await streamOpenAI(contextMessages, targetModel, apiKey);
@@ -1104,9 +1225,9 @@ This helps users know which files contain the information you referenced. Always
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
           });
         }
-        if (e.message.startsWith('PERPLEXITY_ERROR')) {
+        if (e.message.startsWith('PERPLEXITY_ERROR') || e.message.startsWith('OPENROUTER_ERROR')) {
           return new Response(JSON.stringify({ 
-            error: `Perplexity API error. ${e.message}` 
+            error: `${provider} API error. ${e.message}` 
           }), {
             status: 500,
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -1146,10 +1267,11 @@ This helps users know which files contain the information you referenced. Always
     const responseHeaders = { 
       ...corsHeaders, 
       'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      'Connection': 'keep-alive',
       'X-Chunk-Ids': JSON.stringify(chunkIds),
     };
 
-    // Create context_used event to prepend to stream
     const contextUsedEvent = `data: ${JSON.stringify({
       type: 'context_used',
       folderMemoryIds: usedFolderMemoryIds,
@@ -1157,18 +1279,15 @@ This helps users know which files contain the information you referenced. Always
     })}\n\n`;
     const contextEventBytes = new TextEncoder().encode(contextUsedEvent);
 
-    // Helper to prepend context_used event to any stream
     const prependContextEvent = (stream: ReadableStream<Uint8Array>) => {
       let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
       let readerAcquired = false;
       
       return new ReadableStream({
         start(controller) {
-          // Prepend the context event immediately
           controller.enqueue(contextEventBytes);
         },
         async pull(controller) {
-          // Acquire reader only once
           if (!readerAcquired) {
             reader = stream.getReader();
             readerAcquired = true;
@@ -1199,15 +1318,14 @@ This helps users know which files contain the information you referenced. Always
       });
     };
 
-    // Transform streams to include usage data
     if (provider === 'google' && response.body) {
       const transformedStream = response.body.pipeThrough(createGeminiTransformStream());
       const withContext = prependContextEvent(transformedStream);
       return new Response(withContext, { headers: responseHeaders });
     }
 
-    // For OpenAI-compatible providers, pipe through usage extraction
-    if (response.body && (provider === 'openai' || provider === 'xai' || provider === 'perplexity')) {
+    // For OpenAI-compatible providers (including OpenRouter), pipe through usage extraction
+    if (response.body && (provider === 'openai' || provider === 'xai' || provider === 'perplexity' || provider === 'openrouter')) {
       const transformedStream = response.body.pipeThrough(createUsageExtractionStream(provider));
       const withContext = prependContextEvent(transformedStream);
       return new Response(withContext, { headers: responseHeaders });

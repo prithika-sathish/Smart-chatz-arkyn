@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 import { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType, BorderStyle, PageNumber, NumberFormat, Header, Footer, Tab, TabStopType, TabStopPosition } from 'docx';
 import { jsPDF } from 'jspdf';
 import { format } from 'date-fns';
+import { useAuth } from '@/contexts/AuthContext';
 
 interface Message {
   role: 'user' | 'assistant' | 'system';
@@ -77,6 +78,74 @@ const generateReportTitle = (messages: Message[]): string => {
 
 export const ExportPanel = ({ messages, className }: ExportPanelProps) => {
   const [isExporting, setIsExporting] = useState(false);
+  const { session } = useAuth();
+
+  // Generate professional report using AI (non-streaming)
+  const generateProfessionalReport = async (messages: Message[]): Promise<string> => {
+    if (!session?.access_token) {
+      throw new Error('You must be logged in to generate AI reports');
+    }
+    
+    const chatContent = messages
+      .filter(m => m.role !== 'system')
+      .map(m => `${m.role.toUpperCase()}: ${m.content}`)
+      .join('\n\n');
+    
+    const response = await fetch(
+      `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          messages: [
+            {
+              role: 'system',
+              content: `You are a professional report writer. Convert the following conversation into a structured business report.
+
+Format:
+# [Report Title]
+
+## Executive Summary
+[2-3 sentence summary of key outcomes]
+
+## Key Findings
+[Main discussion points organized into clear sections]
+
+## Action Items & Decisions
+- [Bullet list of actionable items]
+
+## Appendix
+[Supporting details if relevant]
+
+Rules:
+- Remove all casual language and greetings
+- Be concise and professional
+- Use clear section headers
+- Focus on substance over conversation flow
+- Do NOT include any AI-style greetings or pleasantries`
+            },
+            {
+              role: 'user',
+              content: `Convert this conversation to a professional report:\n\n${chatContent}`
+            }
+          ],
+          model: 'gpt-4o',
+          stream: false, // Non-streaming for JSON response
+        }),
+      }
+    );
+    
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.error || 'Failed to generate report');
+    }
+    
+    const data = await response.json();
+    return data.content;
+  };
 
   const exportAsMarkdown = () => {
     const markdown = messages
@@ -110,6 +179,7 @@ export const ExportPanel = ({ messages, className }: ExportPanelProps) => {
     toast.success('Exported as Text');
   };
 
+  // Regular DOCX export (without AI rewrite)
   const exportAsDocx = async () => {
     setIsExporting(true);
     try {
@@ -119,7 +189,7 @@ export const ExportPanel = ({ messages, className }: ExportPanelProps) => {
       
       const children: Paragraph[] = [];
       
-      // Title Page - Use content-derived title
+      // Title Page
       children.push(
         new Paragraph({
           children: [new TextRun({ text: '' })],
@@ -157,11 +227,10 @@ export const ExportPanel = ({ messages, className }: ExportPanelProps) => {
         })
       );
 
-      // Content sections - flow naturally without QUERY/ANALYSIS labels
+      // Content sections
       filteredMessages.forEach((m, index) => {
         const isUser = m.role === 'user';
         
-        // Add separator between exchanges
         if (index > 0) {
           children.push(
             new Paragraph({
@@ -173,7 +242,6 @@ export const ExportPanel = ({ messages, className }: ExportPanelProps) => {
           );
         }
 
-        // Content paragraphs with subtle role indication via styling
         const content = isUser ? cleanContent(m.content) : cleanContent(m.content, true);
         content.split('\n').filter(line => line.trim()).forEach((line, lineIndex) => {
           const isBullet = line.startsWith('• ');
@@ -183,8 +251,8 @@ export const ExportPanel = ({ messages, className }: ExportPanelProps) => {
                 new TextRun({
                   text: line,
                   size: 22,
-                  color: isUser ? '6b7280' : '374151', // Lighter for user, darker for AI
-                  italics: isUser && lineIndex === 0, // Italicize first line of user message
+                  color: isUser ? '6b7280' : '374151',
+                  italics: isUser && lineIndex === 0,
                 }),
               ],
               spacing: { after: 120, line: 360 },
@@ -308,6 +376,304 @@ export const ExportPanel = ({ messages, className }: ExportPanelProps) => {
     }
   };
 
+  // AI-powered Professional Report DOCX export
+  const exportAsProfessionalDocx = async () => {
+    if (!session?.access_token) {
+      toast.error('Please log in to use AI report generation');
+      return;
+    }
+    
+    setIsExporting(true);
+    try {
+      toast.info('AI is generating professional report...');
+      const reportContent = await generateProfessionalReport(messages);
+      
+      const reportDate = format(new Date(), 'MMMM d, yyyy');
+      const children: Paragraph[] = [];
+      
+      // Parse the AI-generated markdown and create DOCX
+      const lines = reportContent.split('\n');
+      
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        
+        // Headers
+        if (trimmed.startsWith('# ')) {
+          children.push(
+            new Paragraph({
+              children: [
+                new TextRun({
+                  text: trimmed.slice(2),
+                  bold: true,
+                  size: 44,
+                  color: '2563eb',
+                }),
+              ],
+              alignment: AlignmentType.CENTER,
+              spacing: { after: 400 },
+            })
+          );
+        } else if (trimmed.startsWith('## ')) {
+          children.push(
+            new Paragraph({
+              children: [
+                new TextRun({
+                  text: trimmed.slice(3),
+                  bold: true,
+                  size: 28,
+                  color: '374151',
+                }),
+              ],
+              spacing: { before: 400, after: 200 },
+            })
+          );
+        } else if (trimmed.startsWith('### ')) {
+          children.push(
+            new Paragraph({
+              children: [
+                new TextRun({
+                  text: trimmed.slice(4),
+                  bold: true,
+                  size: 24,
+                  color: '4b5563',
+                }),
+              ],
+              spacing: { before: 300, after: 150 },
+            })
+          );
+        } else if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+          children.push(
+            new Paragraph({
+              children: [
+                new TextRun({
+                  text: '• ' + trimmed.slice(2),
+                  size: 22,
+                }),
+              ],
+              spacing: { after: 100 },
+              indent: { left: 720 },
+            })
+          );
+        } else {
+          children.push(
+            new Paragraph({
+              children: [
+                new TextRun({
+                  text: trimmed,
+                  size: 22,
+                }),
+              ],
+              spacing: { after: 120, line: 360 },
+            })
+          );
+        }
+      }
+
+      // Footer note
+      children.push(
+        new Paragraph({
+          children: [new TextRun({ text: '' })],
+          spacing: { before: 1200 },
+          border: {
+            top: { color: 'e5e7eb', size: 6, style: BorderStyle.SINGLE, space: 8 },
+          },
+        }),
+        new Paragraph({
+          children: [
+            new TextRun({
+              text: 'This report was generated using AI assistance. Please verify critical information independently.',
+              size: 18,
+              color: '9ca3af',
+              italics: true,
+            }),
+          ],
+          alignment: AlignmentType.CENTER,
+        })
+      );
+
+      const doc = new Document({
+        sections: [{
+          properties: {
+            page: {
+              margin: { top: 1440, right: 1440, bottom: 1440, left: 1440 },
+            },
+          },
+          headers: {
+            default: new Header({
+              children: [
+                new Paragraph({
+                  children: [
+                    new TextRun({ text: 'Professional Report', size: 18, color: '9ca3af' }),
+                    new TextRun({ children: [new Tab()] }),
+                    new TextRun({ text: reportDate, size: 18, color: '9ca3af' }),
+                  ],
+                  tabStops: [{ type: TabStopType.RIGHT, position: TabStopPosition.MAX }],
+                }),
+              ],
+            }),
+          },
+          footers: {
+            default: new Footer({
+              children: [
+                new Paragraph({
+                  children: [
+                    new TextRun({ text: 'Page ', size: 18, color: '9ca3af' }),
+                    new TextRun({ children: [PageNumber.CURRENT], size: 18, color: '9ca3af' }),
+                    new TextRun({ text: ' of ', size: 18, color: '9ca3af' }),
+                    new TextRun({ children: [PageNumber.TOTAL_PAGES], size: 18, color: '9ca3af' }),
+                  ],
+                  alignment: AlignmentType.CENTER,
+                }),
+              ],
+            }),
+          },
+          children,
+        }],
+      });
+
+      const blob = await Packer.toBlob(doc);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `professional-report-${format(new Date(), 'yyyy-MM-dd')}.docx`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success('AI Professional Report exported');
+    } catch (error) {
+      console.error('AI DOCX export error:', error);
+      toast.error(error instanceof Error ? error.message : 'Failed to generate AI report');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  // AI-powered Professional Report PDF export
+  const exportAsProfessionalPdf = async () => {
+    if (!session?.access_token) {
+      toast.error('Please log in to use AI report generation');
+      return;
+    }
+    
+    setIsExporting(true);
+    try {
+      toast.info('AI is generating professional report...');
+      const reportContent = await generateProfessionalReport(messages);
+      
+      const pdf = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4',
+      });
+
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+      const margin = 25;
+      const maxWidth = pageWidth - margin * 2;
+      const reportDate = format(new Date(), 'MMMM d, yyyy');
+
+      let y = margin;
+      const lines = reportContent.split('\n');
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) {
+          y += 4;
+          continue;
+        }
+
+        // Check for page break
+        if (y > pageHeight - margin - 20) {
+          pdf.addPage();
+          y = margin;
+        }
+
+        if (trimmed.startsWith('# ')) {
+          pdf.setFontSize(24);
+          pdf.setFont('helvetica', 'bold');
+          pdf.setTextColor(37, 99, 235);
+          const titleLines = pdf.splitTextToSize(trimmed.slice(2), maxWidth);
+          pdf.text(titleLines, pageWidth / 2, y, { align: 'center' });
+          y += titleLines.length * 10 + 10;
+        } else if (trimmed.startsWith('## ')) {
+          pdf.setFontSize(16);
+          pdf.setFont('helvetica', 'bold');
+          pdf.setTextColor(55, 65, 81);
+          pdf.text(trimmed.slice(3), margin, y);
+          y += 10;
+        } else if (trimmed.startsWith('### ')) {
+          pdf.setFontSize(14);
+          pdf.setFont('helvetica', 'bold');
+          pdf.setTextColor(75, 85, 99);
+          pdf.text(trimmed.slice(4), margin, y);
+          y += 8;
+        } else if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+          pdf.setFontSize(11);
+          pdf.setFont('helvetica', 'normal');
+          pdf.setTextColor(55, 65, 81);
+          const bulletLines = pdf.splitTextToSize('• ' + trimmed.slice(2), maxWidth - 10);
+          bulletLines.forEach((bLine: string) => {
+            if (y > pageHeight - margin - 10) {
+              pdf.addPage();
+              y = margin;
+            }
+            pdf.text(bLine, margin + 5, y);
+            y += 6;
+          });
+        } else {
+          pdf.setFontSize(11);
+          pdf.setFont('helvetica', 'normal');
+          pdf.setTextColor(55, 65, 81);
+          const textLines = pdf.splitTextToSize(trimmed, maxWidth);
+          textLines.forEach((tLine: string) => {
+            if (y > pageHeight - margin - 10) {
+              pdf.addPage();
+              y = margin;
+            }
+            pdf.text(tLine, margin, y);
+            y += 6;
+          });
+        }
+      }
+
+      // Disclaimer
+      if (y > pageHeight - 30) {
+        pdf.addPage();
+        y = margin;
+      }
+      y += 10;
+      pdf.setDrawColor(229, 231, 235);
+      pdf.setLineWidth(0.3);
+      pdf.line(margin, y, pageWidth - margin, y);
+      y += 8;
+      pdf.setFontSize(9);
+      pdf.setFont('helvetica', 'italic');
+      pdf.setTextColor(156, 163, 175);
+      pdf.text('This report was generated using AI assistance. Please verify critical information independently.', pageWidth / 2, y, { align: 'center' });
+
+      // Add headers/footers
+      const totalPages = pdf.getNumberOfPages();
+      for (let i = 1; i <= totalPages; i++) {
+        pdf.setPage(i);
+        pdf.setFontSize(9);
+        pdf.setFont('helvetica', 'normal');
+        pdf.setTextColor(156, 163, 175);
+        pdf.text('Professional Report', margin, 15);
+        pdf.text(reportDate, pageWidth - margin, 15, { align: 'right' });
+        pdf.text(`Page ${i} of ${totalPages}`, pageWidth / 2, pageHeight - 10, { align: 'center' });
+      }
+
+      pdf.save(`professional-report-${format(new Date(), 'yyyy-MM-dd')}.pdf`);
+      toast.success('AI Professional Report exported (PDF)');
+    } catch (error) {
+      console.error('AI PDF export error:', error);
+      toast.error(error instanceof Error ? error.message : 'Failed to generate AI report');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  // Regular PDF export
   const exportAsPdf = async () => {
     setIsExporting(true);
     try {
@@ -325,7 +691,7 @@ export const ExportPanel = ({ messages, className }: ExportPanelProps) => {
       const reportTitle = generateReportTitle(messages);
       const filteredMessages = messages.filter(m => m.role !== 'system');
 
-      // Title Page - Use content-derived title
+      // Title Page
       let y = 60;
       pdf.setFontSize(24);
       pdf.setFont('helvetica', 'bold');
@@ -348,35 +714,28 @@ export const ExportPanel = ({ messages, className }: ExportPanelProps) => {
       pdf.addPage();
       y = margin;
 
-      // Helper to add header/footer to each page
       const addHeaderFooter = (pageNum: number, totalPages: number) => {
-        // Header
         pdf.setFontSize(9);
         pdf.setFont('helvetica', 'normal');
         pdf.setTextColor(156, 163, 175);
         pdf.text('Analysis Report', margin, 15);
         pdf.text(reportDate, pageWidth - margin, 15, { align: 'right' });
         
-        // Header line
         pdf.setDrawColor(229, 231, 235);
         pdf.setLineWidth(0.3);
         pdf.line(margin, 18, pageWidth - margin, 18);
         
-        // Footer
         pdf.text(`Page ${pageNum} of ${totalPages}`, pageWidth / 2, pageHeight - 10, { align: 'center' });
       };
 
-      // Content - flow naturally without QUERY/ANALYSIS labels
       filteredMessages.forEach((m, index) => {
         const isUser = m.role === 'user';
         
-        // Check if we need a new page
         if (y > pageHeight - margin * 2) {
           pdf.addPage();
           y = margin + 10;
         }
 
-        // Add separator between exchanges
         if (index > 0) {
           pdf.setDrawColor(229, 231, 235);
           pdf.setLineWidth(0.3);
@@ -384,20 +743,19 @@ export const ExportPanel = ({ messages, className }: ExportPanelProps) => {
           y += 10;
         }
 
-        // Content with subtle styling difference
         pdf.setFontSize(11);
         pdf.setFont('helvetica', isUser ? 'italic' : 'normal');
         pdf.setTextColor(isUser ? 107 : 55, isUser ? 114 : 65, isUser ? 128 : 81);
         
         const content = isUser ? cleanContent(m.content) : cleanContent(m.content, true);
-        const lines = pdf.splitTextToSize(content, isUser ? maxWidth - 10 : maxWidth);
+        const pdfLines = pdf.splitTextToSize(content, isUser ? maxWidth - 10 : maxWidth);
         
-        lines.forEach((line: string, lineIndex: number) => {
+        pdfLines.forEach((pdfLine: string) => {
           if (y > pageHeight - margin - 15) {
             pdf.addPage();
             y = margin + 10;
           }
-          pdf.text(line, isUser ? margin + 5 : margin, y);
+          pdf.text(pdfLine, isUser ? margin + 5 : margin, y);
           y += 6;
         });
 
@@ -464,17 +822,29 @@ export const ExportPanel = ({ messages, className }: ExportPanelProps) => {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="center" className="glass-strong rounded-xl">
-          <DropdownMenuItem onClick={exportAsDocx} disabled={isExporting}>
+          {/* AI-Powered Reports */}
+          <DropdownMenuItem onClick={exportAsProfessionalDocx} disabled={isExporting || !session}>
             <Sparkles className="h-4 w-4 mr-2 text-primary" />
-            Professional Report (.docx)
+            AI Professional Report (.docx)
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={exportAsPdf} disabled={isExporting}>
+          <DropdownMenuItem onClick={exportAsProfessionalPdf} disabled={isExporting || !session}>
             <Sparkles className="h-4 w-4 mr-2 text-primary" />
-            Professional Report (.pdf)
+            AI Professional Report (.pdf)
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={exportAsMarkdown}>
+          {/* Regular Reports */}
+          <DropdownMenuItem onClick={exportAsDocx} disabled={isExporting}>
             <FileText className="h-4 w-4 mr-2" />
+            Report (.docx)
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={exportAsPdf} disabled={isExporting}>
+            <FileText className="h-4 w-4 mr-2" />
+            Report (.pdf)
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          {/* Raw Exports */}
+          <DropdownMenuItem onClick={exportAsMarkdown}>
+            <FileType className="h-4 w-4 mr-2" />
             Raw Markdown (.md)
           </DropdownMenuItem>
           <DropdownMenuItem onClick={exportAsText}>
