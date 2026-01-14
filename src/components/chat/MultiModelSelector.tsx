@@ -34,7 +34,7 @@ export const MultiModelSelector = ({
     return acc;
   }, {} as Record<string, AIModel[]>);
 
-  const providerOrder = ['openai', 'google', 'xai', 'perplexity'] as const;
+  const providerOrder = ['openai', 'openrouter', 'xai', 'perplexity'] as const;
 
   const toggleModel = (modelId: string) => {
     if (selectedModels.includes(modelId)) {

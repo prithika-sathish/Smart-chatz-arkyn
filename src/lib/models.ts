@@ -26,21 +26,9 @@ export const AI_MODELS: AIModel[] = [
     description: 'Fast and efficient',
     pricing: { input: 0.15, output: 0.60 },
   },
-  // Google (Direct)
-  {
-    id: 'gemini-2.0-flash',
-    name: 'Gemini 2.0 Flash',
-    provider: 'google',
-    description: 'Latest Gemini, ultra fast',
-    pricing: { input: 0.10, output: 0.40 },
-  },
-  {
-    id: 'gemini-1.5-pro',
-    name: 'Gemini 1.5 Pro',
-    provider: 'google',
-    description: 'Powerful reasoning',
-    pricing: { input: 1.25, output: 5.00 },
-  },
+  // Google (Direct) - DISABLED: Use OpenRouter instead
+  // Direct Google Gemini models removed - payment blocked
+  // Access Gemini via OpenRouter: google/gemini-1.5-pro, google/gemini-1.5-flash
   // xAI (Direct)
   {
     id: 'grok-3',
