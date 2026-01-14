@@ -74,25 +74,31 @@ async function extractInsights(
     .map(m => `${m.role.toUpperCase()}: ${m.content}`)
     .join('\n\n');
 
-  const systemPrompt = `You are an AI that extracts ONLY critical information worth remembering from conversations.
+const systemPrompt = `You are an AI that extracts ONLY critical information worth remembering from conversations.
 
 Categories (use ONLY these 4):
 - decision: Key choices or decisions made
-- calculation: Numbers, amounts, formulas, or computed values
+- calculation: Numbers, amounts, BUDGETS, costs, prices, percentages, formulas
 - action: Action items, next steps, or todos
 - specification: Technical specs, requirements, or constraints
+
+EXAMPLES TO CAPTURE:
+- "budget is ₹52,000" → calculation, importance 5
+- "we decided React" → decision, importance 4
+- "deadline Friday" → action, importance 4
+- "$500 for marketing" → calculation, importance 5
 
 RULES:
 - Extract MAXIMUM 3 insights per conversation
 - ONLY extract genuinely important, specific information
 - Skip general discussion, greetings, or chitchat
-- Importance 4-5 only: critical facts/decisions that must be remembered
+- Importance 3-5: facts/decisions that should be remembered
 - If nothing important, return empty array []
 
 Each insight MUST have:
 - A unique, descriptive title (for dedup)
 - Concise content (max 300 chars)
-- Importance >= 4`;
+- Importance >= 3`;
 
   const userPrompt = `Conversation context:
 ${conversationText}
@@ -214,11 +220,11 @@ serve(async (req) => {
 
     console.log(`[extractMemory] Extracted ${insights.length} potential insights`);
 
-    // Filter by importance threshold (raised to 4) and limit to max 3
-    const importantInsights = insights.filter(i => i.importance >= 4).slice(0, 3);
+    // Filter by importance threshold (lowered to 3) and limit to max 3
+    const importantInsights = insights.filter(i => i.importance >= 3).slice(0, 3);
     
     if (!importantInsights.length) {
-      console.log('[extractMemory] No insights met importance threshold (>= 4)');
+      console.log('[extractMemory] No insights met importance threshold (>= 3)');
       return new Response(JSON.stringify({ success: true, saved: 0 }), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
