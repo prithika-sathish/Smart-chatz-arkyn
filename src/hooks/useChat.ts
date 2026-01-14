@@ -255,7 +255,7 @@ export const useChat = (chatId: string, folderId?: string) => {
       }
 
       // Trigger automatic memory extraction (fire and forget)
-      if (folderId && assistantContent.length > 100) {
+      if (folderId && assistantContent.length > 0) {
         triggerMemoryExtraction(folderId, chatId, [...previousMessages, userMessage], assistantContent, model);
       }
       

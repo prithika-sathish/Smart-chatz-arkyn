@@ -66,106 +66,150 @@ function extractKeywords(text: string): string[] {
     .slice(0, 8);
 }
 
-// Parse user prompt to extract model-specific tasks using matchAll for all occurrences
+// Regex escape helper
+function escapeRegex(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// All alias words that can refer to each canonical model family
+const ALIAS_WORDS: Record<string, string[]> = {
+  'claude': ['claude', 'anthropic'],
+  'gemini': ['gemini', 'google'],
+  'qwen': ['qwen'],
+  'grok': ['grok', 'xai'],
+  'openai': ['gpt', 'chatgpt', 'openai'],
+  'perplexity': ['perplexity', 'sonar'],
+};
+
+// Map actual model ID to canonical alias
+function getCanonicalAlias(modelId: string): string | null {
+  const lower = modelId.toLowerCase();
+  if (lower.includes('claude') || lower.includes('anthropic')) return 'claude';
+  if (lower.includes('gemini') || lower.startsWith('google/')) return 'gemini';
+  if (lower.includes('qwen')) return 'qwen';
+  if (lower.includes('grok')) return 'grok';
+  if (lower.startsWith('gpt') || lower.includes('openai')) return 'openai';
+  if (lower.includes('sonar') || lower.includes('perplexity')) return 'perplexity';
+  return null;
+}
+
+// Parse user prompt to extract model-specific tasks using rule-based block/inline parsing
 function parseModelTasks(userMessage: string, models: string[]): Map<string, string> {
   const modelTasks = new Map<string, string>();
-  
-  // Model name patterns (case-insensitive, global) - maps patterns to model IDs
-  const modelPatterns: Record<string, RegExp> = {
-    'gpt-4o': /\b(?:gpt|chatgpt|openai)(?![-\s]?mini)\b/gi,
-    'gpt-4o-mini': /\bgpt[-\s]?(?:4o[-\s]?)?mini\b/gi,
-    'gemini-2.0-flash': /\b(?:gemini|google)(?![-\s]?1\.?5)\b/gi,
-    'gemini-1.5-pro': /\bgemini[-\s]?1\.?5[-\s]?pro\b/gi,
-    'grok-3': /\b(?:grok|xai)(?![-\s]?mini)\b/gi,
-    'grok-3-mini': /\bgrok[-\s]?(?:3[-\s]?)?mini\b/gi,
-    'sonar': /\b(?:sonar|perplexity)(?![-\s]?pro)\b/gi,
-    'sonar-pro': /\bsonar[-\s]?pro\b/gi,
-    // OpenRouter models
-    'anthropic/claude-3.5-sonnet': /\b(?:claude|anthropic)(?![-\s]?haiku)\b/gi,
-    'anthropic/claude-3.5-haiku': /\bclaude[-\s]?(?:3\.?5[-\s]?)?haiku\b/gi,
-    'qwen/qwen-2.5-72b-instruct': /\bqwen(?![-\s]?32)\b/gi,
-    'qwen/qwen-2.5-32b-instruct': /\bqwen[-\s]?32\b/gi,
-    'google/gemini-1.5-pro': /\bgoogle\/gemini\b/gi,
-    'google/gemini-1.5-flash': /\bgoogle\/gemini[-\s]?flash\b/gi,
-  };
   
   console.log('[parseModelTasks] Input:', userMessage);
   console.log('[parseModelTasks] Models in request:', models);
   
-  // Find all model mentions with their positions using matchAll
-  interface ModelMention {
-    model: string;
-    start: number;
-    end: number;
-    matchText: string;
+  // Build canonical alias -> modelId mapping
+  const aliasToModel = new Map<string, string>();
+  for (const modelId of models) {
+    const alias = getCanonicalAlias(modelId);
+    if (alias) aliasToModel.set(alias, modelId);
   }
   
-  const mentions: ModelMention[] = [];
-  
-  for (const model of models) {
-    const pattern = modelPatterns[model];
-    if (!pattern) continue;
-    
-    // Use matchAll to find ALL occurrences
-    const matches = [...userMessage.matchAll(pattern)];
-    for (const match of matches) {
-      if (match.index !== undefined) {
-        mentions.push({
-          model,
-          start: match.index,
-          end: match.index + match[0].length,
-          matchText: match[0]
-        });
-      }
-    }
+  // Build regex pattern from ALL alias words (escaped)
+  const allAliasWords: string[] = [];
+  for (const alias of aliasToModel.keys()) {
+    const words = ALIAS_WORDS[alias] || [alias];
+    allAliasWords.push(...words.map(escapeRegex));
   }
   
-  // Sort by position in message
-  mentions.sort((a, b) => a.start - b.start);
-  
-  console.log('[parseModelTasks] Mentions found:', mentions.map(m => ({ model: m.model, pos: m.start })));
-  
-  // If we found at least 2 different model mentions, split tasks between them
-  if (mentions.length >= 2) {
-    for (let i = 0; i < mentions.length; i++) {
-      const current = mentions[i];
-      const next = mentions[i + 1];
-      
-      // Extract text from after this model mention to before the next one
-      const taskStart = current.end;
-      const taskEnd = next ? next.start : userMessage.length;
-      
-      let task = userMessage.slice(taskStart, taskEnd).trim();
-      
-      // Clean up leading connectors like ":", ",", "and", "i want you to", etc.
-      task = task
-        .replace(/^[\s,;:.]+/, '')
-        .replace(/^(and|or|also|then|i want you to|please|can you|could you)\s+/i, '')
-        .replace(/[\s,;:.]+$/, '')
-        .trim();
-      
-      if (task) {
-        modelTasks.set(current.model, task);
-        console.log('[parseModelTasks] Assigned:', current.model, '->', task.slice(0, 50) + (task.length > 50 ? '...' : ''));
-      }
-    }
-  }
-  
-  // If we found tasks for at least one model, mark others as no specific task
-  if (modelTasks.size > 0) {
+  if (allAliasWords.length === 0) {
+    // No recognized models, return original message for all
     for (const model of models) {
-      if (!modelTasks.has(model)) {
-        modelTasks.set(model, '[NO_SPECIFIC_TASK]');
+      modelTasks.set(model, userMessage);
+    }
+    return modelTasks;
+  }
+  
+  const aliasPattern = allAliasWords.join('|');
+  console.log('[parseModelTasks] Alias pattern:', aliasPattern);
+  
+  // Helper: map any alias word to its modelId
+  const wordToModelId = (word: string): string | null => {
+    const lower = word.toLowerCase();
+    for (const [canonical, words] of Object.entries(ALIAS_WORDS)) {
+      if (words.includes(lower) && aliasToModel.has(canonical)) {
+        return aliasToModel.get(canonical)!;
+      }
+    }
+    return null;
+  };
+  
+  // === STRATEGY A: Block format ===
+  // "Gemini: do something" or "Claude:\ndo something" at line start
+  const blockRegex = new RegExp(
+    `^\\s*(${aliasPattern})\\s*:\\s*([\\s\\S]*?)(?=^\\s*(?:${aliasPattern})\\s*:|$)`,
+    'gim'
+  );
+  
+  const blockAssignments = new Map<string, string>();
+  let blockMatch;
+  while ((blockMatch = blockRegex.exec(userMessage)) !== null) {
+    const aliasWord = blockMatch[1].toLowerCase();
+    const task = blockMatch[2].trim();
+    const modelId = wordToModelId(aliasWord);
+    if (modelId && task) {
+      blockAssignments.set(modelId, task);
+    }
+  }
+  
+  console.log('[parseModelTasks] Block assignments:', Object.fromEntries(blockAssignments));
+  
+  // Block format: trigger with >=1 assignment
+  if (blockAssignments.size >= 1) {
+    for (const [modelId, task] of blockAssignments) {
+      modelTasks.set(modelId, task);
+    }
+    // Mark unassigned selected models
+    for (const modelId of models) {
+      if (!modelTasks.has(modelId)) {
+        modelTasks.set(modelId, '[NO_TASK]');
       }
     }
     return modelTasks;
   }
   
-  // FALLBACK: No model-specific tasks found - all models get the same message
-  for (const model of models) {
-    modelTasks.set(model, userMessage);
+  // === STRATEGY B: Inline format ===
+  // "Gemini do X, Claude do Y" or "Gemini please X; Qwen should Y"
+  const inlineRegex = new RegExp(
+    `\\b(${aliasPattern})\\s+(?:do|does|should|please|can you|could you|can|could|will you)?\\s*([^,;]+)`,
+    'gi'
+  );
+  
+  const inlineAssignments = new Map<string, string>();
+  let inlineMatch;
+  while ((inlineMatch = inlineRegex.exec(userMessage)) !== null) {
+    const aliasWord = inlineMatch[1].toLowerCase();
+    let task = inlineMatch[2].trim();
+    // Clean trailing punctuation
+    task = task.replace(/[,;.]+$/, '').trim();
+    const modelId = wordToModelId(aliasWord);
+    if (modelId && task) {
+      inlineAssignments.set(modelId, task);
+    }
   }
   
+  console.log('[parseModelTasks] Inline assignments:', Object.fromEntries(inlineAssignments));
+  
+  // Inline format: trigger with >=1 assignment
+  if (inlineAssignments.size >= 1) {
+    for (const [modelId, task] of inlineAssignments) {
+      modelTasks.set(modelId, task);
+    }
+    // Mark unassigned selected models
+    for (const modelId of models) {
+      if (!modelTasks.has(modelId)) {
+        modelTasks.set(modelId, '[NO_TASK]');
+      }
+    }
+    return modelTasks;
+  }
+  
+  // === FALLBACK: All models get same message ===
+  for (const modelId of models) {
+    modelTasks.set(modelId, userMessage);
+  }
   return modelTasks;
 }
 
@@ -1103,6 +1147,32 @@ serve(async (req) => {
     console.log('[chat] Model tasks parsed:', Object.fromEntries(modelTasks));
     console.log('[chat] Specific task for', targetModel, ':', specificTask);
 
+    // Handle unassigned model - return fixed response immediately
+    if (specificTask === '[NO_TASK]') {
+      console.log('[chat] No task assigned for model:', targetModel);
+      
+      const fixedMessage = 'No task assigned to me in this request.';
+      
+      if (!stream) {
+        return new Response(
+          JSON.stringify({ content: fixedMessage, usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 } }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+      
+      // SSE format response for streaming
+      const encoder = new TextEncoder();
+      const sseResponse = `data: {"choices":[{"delta":{"content":"${fixedMessage}"}}]}\n\ndata: [DONE]\n\n`;
+      
+      return new Response(encoder.encode(sseResponse), {
+        headers: { 
+          ...corsHeaders, 
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+        },
+      });
+    }
+
     const { context: documentContext, chunkIds, documentsUsed } = await fetchDocumentContextSemantic(
       supabase, 
       user.id, 
@@ -1136,9 +1206,7 @@ You may use markdown formatting when it helps readability:
 Keep responses natural and conversational while using formatting to improve clarity.`;
 
     if (models.length > 1) {
-      if (specificTask === '[NO_SPECIFIC_TASK]') {
-        systemPrompt += `\n\nCRITICAL: You were NOT assigned a task in this request. The user addressed other AI models specifically. You MUST respond ONLY with exactly: "No task assigned to me in this request." Do NOT perform any work. Do NOT interpret conversation history. ONLY output that exact sentence.`;
-      } else if (specificTask !== latestUserMessage) {
+      if (specificTask !== latestUserMessage) {
         systemPrompt += `\n\nCRITICAL TASK ISOLATION:
 You have been assigned ONE SPECIFIC TASK: "${specificTask}"
 
@@ -1154,13 +1222,15 @@ If your assigned task is unclear, ask for clarification - do NOT guess or perfor
     }
 
     // LAYER 1: Full folder memory summary (always present for chats in folders)
+    console.log(`[chat] Folder memory: ${folderId}, summary length: ${folderMemorySummary.length}`);
     if (folderMemorySummary) {
+      console.log('[chat] Memory preview:', folderMemorySummary.slice(0, 200));
       systemPrompt += `\n\n=== PROJECT MEMORY (All Previous Conversations) ===
-This folder contains accumulated knowledge from all chats. You HAVE this information.
+This folder contains accumulated knowledge from all chats. This is AUTHORITATIVE information.
 ${folderMemorySummary}
 
-When users ask about "earlier", "before", "previous discussions", or reference past calculations/decisions, USE this memory.
-Do NOT say "I don't have access to previous chats" - this IS your memory.`;
+CRITICAL: Use this memory as the source of truth. When users ask about "earlier", "before", "previous discussions", budgets, decisions, or reference past calculations - USE this memory.
+Do NOT say "I don't have access to previous chats" - this IS your memory. If a value is not in memory, say "not found in folder memory".`;
     }
 
     // LAYER 2: Query-matched memories (additional relevant context)
