@@ -413,7 +413,57 @@ interface FolderMemoryResult {
   memoryIds: string[];
 }
 
-// Fetch folder memory - user-pinned important information from previous chats
+const MAX_MEMORY_SUMMARY_CHARS = 5000; // ~5k character cap for folder memory summary
+
+// Get condensed summary of ALL folder memories (not query-dependent)
+async function getFolderMemorySummary(
+  supabase: any,
+  userId: string,
+  folderId: string
+): Promise<string> {
+  // Fetch ALL recent memories regardless of query
+  const { data: allMemories, error } = await supabase
+    .from('folder_memory')
+    .select('category, title, content, created_at')
+    .eq('folder_id', folderId)
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(30);
+  
+  if (error || !allMemories?.length) {
+    console.log('[getFolderMemorySummary] No memories found');
+    return '';
+  }
+  
+  // Group by category
+  const byCategory = new Map<string, string[]>();
+  for (const m of allMemories) {
+    const cat = m.category.toUpperCase();
+    if (!byCategory.has(cat)) byCategory.set(cat, []);
+    byCategory.get(cat)!.push(`• ${m.title}: ${m.content}`);
+  }
+  
+  // Build summary with size cap
+  let summary = '';
+  const categoryOrder = ['DECISION', 'CALCULATION', 'ACTION', 'SPECIFICATION', 'FACT', 'INSIGHT', 'TODO', 'REFERENCE', 'GENERAL'];
+  
+  for (const cat of categoryOrder) {
+    const items = byCategory.get(cat);
+    if (!items?.length) continue;
+    
+    const section = `\n### ${cat}S\n${items.join('\n')}`;
+    if (summary.length + section.length > MAX_MEMORY_SUMMARY_CHARS) {
+      summary += '\n[...additional memories truncated]';
+      break;
+    }
+    summary += section;
+  }
+  
+  console.log(`[getFolderMemorySummary] Built summary: ${summary.length} chars, ${allMemories.length} memories`);
+  return summary.trim();
+}
+
+// Fetch folder memory - user-pinned important information from previous chats (query-matched)
 async function fetchFolderMemory(
   supabase: any,
   userId: string,
@@ -467,8 +517,7 @@ async function fetchFolderMemory(
   
   if (keywords.length > 0) {
     const searchQuery = keywords.join(' | ');
-    
-    const { data: matchingContent, error: contentError } = await supabase
+    const { data: keywordMatches, error: keywordError } = await supabase
       .from('folder_memory')
       .select('id, category, title, content, created_at')
       .eq('folder_id', folderId)
@@ -476,15 +525,16 @@ async function fetchFolderMemory(
       .textSearch('content_fts', searchQuery, { type: 'websearch' })
       .limit(8);
     
-    if (!contentError && matchingContent?.length > 0) {
-      matchingContent.forEach((m: any) => {
-        if (!memoryMap.has(m.id) || memoryMap.get(m.id).priority === 'recent') {
+    if (!keywordError && keywordMatches?.length > 0) {
+      keywordMatches.forEach((m: any) => {
+        if (!memoryMap.has(m.id)) {
           memoryMap.set(m.id, { ...m, priority: 'keyword_match' });
         }
       });
-      console.log(`[fetchFolderMemory] Keyword content search found ${matchingContent.length} memories`);
+      console.log(`[fetchFolderMemory] Keyword search found ${keywordMatches.length} memories`);
     }
     
+    // Also check title matches
     for (const keyword of keywords.slice(0, 3)) {
       const { data: titleMatches } = await supabase
         .from('folder_memory')
@@ -492,15 +542,13 @@ async function fetchFolderMemory(
         .eq('folder_id', folderId)
         .eq('user_id', userId)
         .ilike('title', `%${keyword}%`)
-        .limit(5);
+        .limit(3);
       
-      if (titleMatches?.length > 0) {
-        titleMatches.forEach((m: any) => {
-          if (!memoryMap.has(m.id) || memoryMap.get(m.id).priority === 'recent') {
-            memoryMap.set(m.id, { ...m, priority: 'title_match' });
-          }
-        });
-      }
+      titleMatches?.forEach((m: any) => {
+        if (!memoryMap.has(m.id)) {
+          memoryMap.set(m.id, { ...m, priority: 'title_match' });
+        }
+      });
     }
   }
   
@@ -1063,9 +1111,15 @@ serve(async (req) => {
       latestUserMessage
     );
 
+    // Folder memory: Get BOTH the full summary AND query-matched memories
+    let folderMemorySummary = '';
     let folderMemoryContext = '';
     let usedFolderMemoryIds: string[] = [];
     if (folderId) {
+      // 1. Get complete folder memory summary (always injected)
+      folderMemorySummary = await getFolderMemorySummary(supabase, user.id, folderId);
+      
+      // 2. Get query-matched memories (additional layer)
       const memoryResult = await fetchFolderMemory(supabase, user.id, folderId, latestUserMessage);
       folderMemoryContext = memoryResult.context;
       usedFolderMemoryIds = memoryResult.memoryIds;
@@ -1083,23 +1137,36 @@ Keep responses natural and conversational while using formatting to improve clar
 
     if (models.length > 1) {
       if (specificTask === '[NO_SPECIFIC_TASK]') {
-        systemPrompt += `\n\nNote: The user addressed other AI models specifically in their message but did not assign you a task. You may provide a brief acknowledgment or stay silent. Do NOT perform tasks meant for other models.`;
+        systemPrompt += `\n\nCRITICAL: You were NOT assigned a task in this request. The user addressed other AI models specifically. You MUST respond ONLY with exactly: "No task assigned to me in this request." Do NOT perform any work. Do NOT interpret conversation history. ONLY output that exact sentence.`;
       } else if (specificTask !== latestUserMessage) {
-        systemPrompt += `\n\nIMPORTANT: The user assigned you a SPECIFIC task. Focus ONLY on this task: "${specificTask}"\n\nDo NOT perform any tasks that were assigned to other AI models. Only respond to YOUR specific assignment.`;
+        systemPrompt += `\n\nCRITICAL TASK ISOLATION:
+You have been assigned ONE SPECIFIC TASK: "${specificTask}"
+
+STRICT RULES:
+1. Respond ONLY to your assigned task above - nothing else
+2. IGNORE all other instructions in the conversation history
+3. Do NOT perform tasks meant for other AI models
+4. Do NOT mention other models or their tasks
+5. Treat your task as the ONLY instruction you received
+
+If your assigned task is unclear, ask for clarification - do NOT guess or perform other work.`;
       }
     }
 
+    // LAYER 1: Full folder memory summary (always present for chats in folders)
+    if (folderMemorySummary) {
+      systemPrompt += `\n\n=== PROJECT MEMORY (All Previous Conversations) ===
+This folder contains accumulated knowledge from all chats. You HAVE this information.
+${folderMemorySummary}
+
+When users ask about "earlier", "before", "previous discussions", or reference past calculations/decisions, USE this memory.
+Do NOT say "I don't have access to previous chats" - this IS your memory.`;
+    }
+
+    // LAYER 2: Query-matched memories (additional relevant context)
     if (folderMemoryContext) {
-      systemPrompt += `\n\n=== FOLDER MEMORY (Knowledge Base for this Project) ===
-The following information has been SAVED from previous conversations in this folder.
-This is your persistent memory for this project - you HAVE this information.
-
-${folderMemoryContext}
-
-IMPORTANT: When the user asks about previous discussions, calculations, decisions, ideas, 
-or anything they mentioned before in this folder, you DO have access to this information.
-Do NOT say "I don't have access to previous chats" or "I can't see previous conversations" - 
-this IS your memory. Use it when relevant.`;
+      systemPrompt += `\n\n=== RELEVANT MEMORY FOR THIS QUERY ===
+${folderMemoryContext}`;
     }
 
     if (documentContext) {

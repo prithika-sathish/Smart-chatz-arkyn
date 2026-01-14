@@ -12,7 +12,7 @@ interface Message {
 }
 
 interface ExtractedInsight {
-  category: 'decision' | 'fact' | 'insight' | 'todo' | 'reference';
+  category: 'decision' | 'calculation' | 'action' | 'specification';
   title: string;
   content: string;
   importance: number;
@@ -34,8 +34,8 @@ const extractionTool = {
             properties: {
               category: { 
                 type: "string", 
-                enum: ["decision", "fact", "insight", "todo", "reference"],
-                description: "decision=choices made, fact=data/info, insight=conclusions, todo=action items, reference=doc citations"
+                enum: ["decision", "calculation", "action", "specification"],
+                description: "decision=choices made, calculation=numbers/amounts/formulas, action=todo items/next steps, specification=technical specs/requirements"
               },
               title: { 
                 type: "string", 
@@ -74,27 +74,25 @@ async function extractInsights(
     .map(m => `${m.role.toUpperCase()}: ${m.content}`)
     .join('\n\n');
 
-  const systemPrompt = `You are an AI assistant that identifies key information worth remembering from conversations.
-  
-Analyze the conversation and extract ONLY genuinely important information that would be valuable to remember in future conversations.
+  const systemPrompt = `You are an AI that extracts ONLY critical information worth remembering from conversations.
 
-Categories to extract:
-- decision: Key decisions or choices made
-- fact: Important data points, numbers, or facts mentioned
-- insight: Conclusions, analysis results, or learnings
-- todo: Action items or next steps identified
-- reference: Document citations or specific sources mentioned
+Categories (use ONLY these 4):
+- decision: Key choices or decisions made
+- calculation: Numbers, amounts, formulas, or computed values
+- action: Action items, next steps, or todos
+- specification: Technical specs, requirements, or constraints
 
-IMPORTANT:
-- Only extract information that is SPECIFIC and ACTIONABLE
-- Do NOT extract general chitchat or greetings
-- Do NOT extract information that is already obvious
-- Be selective - it's better to extract nothing than to clutter memory with noise
-- Importance 1-2: Minor/contextual (don't save these)
-- Importance 3: Moderately useful for future reference
-- Importance 4-5: Critical decisions/facts that must be remembered
+RULES:
+- Extract MAXIMUM 3 insights per conversation
+- ONLY extract genuinely important, specific information
+- Skip general discussion, greetings, or chitchat
+- Importance 4-5 only: critical facts/decisions that must be remembered
+- If nothing important, return empty array []
 
-If there's nothing important to extract, return an empty array.`;
+Each insight MUST have:
+- A unique, descriptive title (for dedup)
+- Concise content (max 300 chars)
+- Importance >= 4`;
 
   const userPrompt = `Conversation context:
 ${conversationText}
@@ -216,37 +214,50 @@ serve(async (req) => {
 
     console.log(`[extractMemory] Extracted ${insights.length} potential insights`);
 
-    // Filter by importance threshold
-    const importantInsights = insights.filter(i => i.importance >= 3);
+    // Filter by importance threshold (raised to 4) and limit to max 3
+    const importantInsights = insights.filter(i => i.importance >= 4).slice(0, 3);
     
     if (!importantInsights.length) {
-      console.log('[extractMemory] No insights met importance threshold');
+      console.log('[extractMemory] No insights met importance threshold (>= 4)');
       return new Response(JSON.stringify({ success: true, saved: 0 }), {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
-    // Fetch existing memories for duplicate check
+    // Fetch existing memories for duplicate check (both title and content)
     const { data: existingMemories } = await supabase
       .from('folder_memory')
-      .select('content')
+      .select('title, content')
       .eq('folder_id', folderId)
       .eq('user_id', user.id);
 
     const existingContents = existingMemories?.map(m => m.content) || [];
+    const existingTitles = new Set(existingMemories?.map(m => m.title.toLowerCase().trim()) || []);
+    
+    // Content hash function for dedup
+    const contentHash = (text: string) => 
+      text.toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 100);
+    const existingHashes = new Set(existingContents.map(contentHash));
 
     // Save non-duplicate insights
     let savedCount = 0;
     for (const insight of importantInsights) {
-      // Check for duplicates using similarity
-      const isDuplicate = existingContents.some(
-        existing => calculateSimilarity(existing, insight.content) > 0.7
-      );
+      // Check for duplicates using title, content hash, and similarity
+      const insightTitleLower = insight.title.toLowerCase().trim();
+      const insightHash = contentHash(insight.content);
+      
+      const isDuplicate = existingTitles.has(insightTitleLower) ||
+        existingHashes.has(insightHash) ||
+        existingContents.some(existing => calculateSimilarity(existing, insight.content) > 0.7);
 
       if (isDuplicate) {
         console.log(`[extractMemory] Skipping duplicate: ${insight.title}`);
         continue;
       }
+      
+      // Add to sets to prevent duplicates within batch
+      existingTitles.add(insightTitleLower);
+      existingHashes.add(insightHash);
 
       const { error: insertError } = await supabase
         .from('folder_memory')
