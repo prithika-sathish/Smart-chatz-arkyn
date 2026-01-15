@@ -31,6 +31,18 @@ const DISCLAIMER_PATTERNS = [
   /\n*AI-generated.*$/gim,
   /\n*This is AI-generated content.*$/gim,
   
+  // AI meta-text that leaks into exports (CRITICAL)
+  /\n*Based on (the |my )?(search results|project memory|context|available information|provided data|information provided).*$/gim,
+  /\n*According to (the |my )?(search results|project memory|knowledge|understanding).*$/gim,
+  /\n*From (the |my )?(search results|project memory|context provided).*$/gim,
+  /\n*Using (the |my )?(search results|project memory|available data).*$/gim,
+  /\n*Reviewing (the |my )?(search results|project memory|information provided).*$/gim,
+  /\n*This content was generated using AI.*$/gim,
+  /\n*\[AI-generated.*?\]/gim,
+  /\n*\*AI-generated.*?\*/gim,
+  /^Based on (the |my )?(search results|project memory|context|available information).*?\n/gim,
+  /^According to (the |my )?(search results|project memory|knowledge).*?\n/gim,
+  
   // Inline disclaimers
   /\*\s*(Note|Disclaimer):.*\*/gim,
   /^>\s*(Note|Disclaimer):.*$/gm,

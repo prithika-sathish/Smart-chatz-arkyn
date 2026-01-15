@@ -38,20 +38,28 @@ export const MoveToFolderDialog = ({
     if (folderId === currentFolderId) return;
     
     setIsMoving(true);
+    
     const { error } = await supabase
       .from('chats')
-      .update({ folder_id: folderId })
+      .update({ 
+        folder_id: folderId,
+        updated_at: new Date().toISOString(), // Force update timestamp
+      })
       .eq('id', chatId);
 
-    setIsMoving(false);
-
     if (error) {
-      console.error('Error moving chat:', error);
+      console.error('[MoveToFolder] Error moving chat:', error);
       toast.error('Failed to move chat');
+      setIsMoving(false);
       return;
     }
 
     toast.success(folderId ? 'Chat moved to folder' : 'Chat moved to History');
+    
+    // IMPORTANT: Wait for realtime to propagate, then trigger callback
+    await new Promise(resolve => setTimeout(resolve, 200));
+    
+    setIsMoving(false);
     onMoved();
     onOpenChange(false);
   };

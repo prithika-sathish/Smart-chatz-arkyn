@@ -189,28 +189,42 @@ function generateTitleFromContent(sections: DocumentSection[]): string {
 
 /**
  * Extract a clean, filesystem-safe title for filenames.
- * Removes timestamps, model names, and special characters.
+ * Removes timestamps, model names, AI meta-text, and special characters.
  */
 export function extractDocumentTitle(structure: DocumentStructure): string {
-  // Use document title, cleaned for filesystem
-  let title = structure.title
-    .replace(/[<>:"/\\|?*]/g, '') // Remove invalid filesystem chars
-    .replace(/\s+/g, '-') // Spaces to hyphens
-    .replace(/-+/g, '-') // Multiple hyphens to single
-    .replace(/^-|-$/g, '') // Trim leading/trailing hyphens
-    .toLowerCase();
-
-  // Remove common prefixes that don't add value
+  let title = structure.title;
+  
+  // Remove AI meta-text that may have leaked into title
   title = title
-    .replace(/^(the-|a-|an-)/i, '')
-    .replace(/^(report-on-|analysis-of-|summary-of-)/i, '');
-
-  // Limit length
+    .replace(/^(based on|according to|from the|using the|reviewing).*?[,:]/i, '')
+    .replace(/\(.*$/g, '') // Remove trailing parentheticals
+    .trim();
+  
+  // Remove common AI prefixes
+  title = title
+    .replace(/^(here is|here's|this is|the following|below is).*?:/i, '')
+    .replace(/^(analysis|summary|report) of:?\s*/i, '')
+    .trim();
+  
+  // Clean for filesystem
+  title = title
+    .replace(/[<>:"/\\|?*()[\]{}]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  
+  // Limit length (word boundary)
   if (title.length > 50) {
-    title = title.slice(0, 50).replace(/-[^-]*$/, ''); // Cut at word boundary
+    const words = title.split(' ');
+    let result = '';
+    for (const word of words) {
+      if ((result + ' ' + word).trim().length <= 50) {
+        result = (result + ' ' + word).trim();
+      } else break;
+    }
+    title = result || title.slice(0, 50);
   }
 
-  return title || 'document';
+  return title || 'Document';
 }
 
 /**
@@ -263,11 +277,18 @@ export function extractTitleFromContent(content: string, modelName?: string): st
   if (/summary|summarize/i.test(lowered)) return 'Summary';
   if (/guide|tutorial|how to/i.test(lowered)) return 'Guide';
 
-  // Default: first meaningful phrase or model name
+  // Default: use cleaned first line, NEVER model name
   const firstLine = content.split('\n')[0]?.trim();
   if (firstLine && firstLine.length > 5 && firstLine.length < 50) {
-    return firstLine.replace(/[*#]/g, '').trim();
+    const cleaned = firstLine
+      .replace(/[*#]/g, '')
+      .replace(/^(based on|according to|from the|using).*?[,:]/i, '')
+      .trim();
+    if (cleaned.length > 5) {
+      return cleaned;
+    }
   }
 
-  return modelName ? `${modelName} Response` : 'Document';
+  // Final fallback - generic but clean (NO model names)
+  return 'Document';
 }

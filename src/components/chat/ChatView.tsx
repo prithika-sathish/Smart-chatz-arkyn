@@ -67,8 +67,26 @@ export const ChatView = () => {
   const [renameDialogOpen, setRenameDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
+  const [chatLoadError, setChatLoadError] = useState(false);
   const { user } = useAuth();
   const { loadAll } = useAllChats();
+
+  // Persist model selection to database
+  const persistModels = useCallback(async (models: string[]) => {
+    if (!chatId) return;
+    
+    const { error } = await supabase
+      .from('chats')
+      .update({ 
+        models: models,
+        default_model: models[0] || DEFAULT_MODEL,
+      })
+      .eq('id', chatId);
+
+    if (error) {
+      console.error('[ChatView] Failed to persist models:', error);
+    }
+  }, [chatId]);
 
   const { pinMessage, memories } = useFolderMemory(folderId);
 
@@ -99,23 +117,46 @@ export const ChatView = () => {
     if (data) setChatDocs(data);
   }, [chatId, user]);
 
-  // Load chat title and folder_id
+  // Load chat title, folder_id, and MODELS from database
   useEffect(() => {
     if (chatId) {
+      setChatLoadError(false);
       supabase
         .from('chats')
-        .select('title, folder_id')
+        .select('title, folder_id, default_model, models')
         .eq('id', chatId)
         .single()
-        .then(({ data }) => {
+        .then(({ data, error }) => {
+          if (error) {
+            console.error('[ChatView] Failed to load chat:', error);
+            setChatLoadError(true);
+            toast.error('Failed to load chat');
+            return;
+          }
+          
           if (data) {
             setChatTitle(data.title);
             setCurrentFolderId(data.folder_id);
             setNewTitle(data.title);
+            
+            // CRITICAL: Initialize models from DB
+            const dbModels = data.models as string[] | null;
+            if (dbModels && Array.isArray(dbModels) && dbModels.length > 0) {
+              setSelectedModels(dbModels);
+            } else if (data.default_model) {
+              // Fallback to default_model for legacy chats
+              setSelectedModels([data.default_model]);
+              // Persist the models array for future loads
+              persistModels([data.default_model]);
+            } else {
+              // Last resort: use DEFAULT_MODEL and persist it
+              setSelectedModels([DEFAULT_MODEL]);
+              persistModels([DEFAULT_MODEL]);
+            }
           }
         });
     }
-  }, [chatId]);
+  }, [chatId, persistModels]);
 
   useEffect(() => {
     if (chatId) {
@@ -414,6 +455,18 @@ export const ChatView = () => {
     };
   }, [messages]);
 
+  // UI Guard: If chat fails to load, show error state
+  if (chatLoadError) {
+    return (
+      <div className="h-full flex items-center justify-center bg-background">
+        <div className="text-center">
+          <p className="text-muted-foreground mb-4">Failed to load chat</p>
+          <Button onClick={() => navigate('/')}>Go Home</Button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <DropZone onFilesDropped={handleFilesDropped} className="flex flex-col h-full">
       <div className="flex flex-col h-full bg-background">
@@ -583,7 +636,12 @@ export const ChatView = () => {
           isLoading={isLoading}
           isStreaming={isStreaming}
           selectedModels={selectedModels}
-          onModelsChange={setSelectedModels}
+          onModelsChange={(models) => {
+            // Guard: never allow empty models
+            const validModels = models.length > 0 ? models : [DEFAULT_MODEL];
+            setSelectedModels(validModels);
+            persistModels(validModels);
+          }}
           isUploading={isUploading}
           suggestedPrompt={suggestedPrompt}
           onSuggestedPromptUsed={() => setSuggestedPrompt(null)}

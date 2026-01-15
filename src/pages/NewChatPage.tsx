@@ -33,25 +33,41 @@ export default function NewChatPage() {
 
   const handleSend = async (content: string, models: string[], files?: File[]) => {
     if (!user || !content.trim()) return;
+    
+    // GUARD: Ensure at least one model is selected
+    if (!models || models.length === 0) {
+      toast.error('Please select at least one model');
+      return;
+    }
 
     setIsLoading(true);
 
     try {
-      // Create a new chat without a folder
+      // ATOMIC: Create chat with ALL required fields explicitly
+      const chatId = crypto.randomUUID();
       const { data: chat, error: chatError } = await supabase
         .from('chats')
         .insert({
+          id: chatId, // Explicit ID
           user_id: user.id,
-          folder_id: null, // No folder initially
+          folder_id: null,
           title: content.slice(0, 50) + (content.length > 50 ? '...' : ''),
+          default_model: models[0], // First selected model
+          models: models, // All selected models (JSONB)
         })
         .select()
         .single();
 
-      if (chatError) throw chatError;
+      if (chatError || !chat) {
+        console.error('[NewChatPage] Chat creation failed:', chatError);
+        toast.error('Failed to create chat. Please try again.');
+        setIsLoading(false);
+        return; // DO NOT navigate on failure
+      }
 
-      // Navigate to the new chat - the message will be sent there
-      // Store the pending message in session storage for the chat to pick up
+      console.log('[NewChatPage] Chat created successfully:', chat.id);
+
+      // Store pending message for ChatView to pick up
       sessionStorage.setItem('pendingMessage', JSON.stringify({
         content,
         models,
@@ -60,8 +76,8 @@ export default function NewChatPage() {
 
       navigate(`/chat/${chat.id}`);
     } catch (error) {
-      console.error('Error creating chat:', error);
-      toast.error('Failed to start chat');
+      console.error('[NewChatPage] Unexpected error:', error);
+      toast.error('Something went wrong. Please try again.');
       setIsLoading(false);
     }
   };

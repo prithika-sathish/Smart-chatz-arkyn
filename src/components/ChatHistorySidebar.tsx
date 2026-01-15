@@ -40,6 +40,9 @@ import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
 import { NavLink } from '@/components/NavLink';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { supabase } from '@/integrations/supabase/client';
+import { DEFAULT_MODEL } from '@/lib/models';
+import { toast } from 'sonner';
 
 export function ChatHistorySidebar() {
   const navigate = useNavigate();
@@ -92,20 +95,37 @@ export function ChatHistorySidebar() {
   };
 
   const handleNewChat = async (targetFolderId: string) => {
-    // Create chat in the target folder
-    const { data, error } = await (await import('@/integrations/supabase/client')).supabase
+    // Get current user
+    const { data: userData } = await supabase.auth.getUser();
+    if (!userData.user) {
+      toast.error('Please sign in to create a chat');
+      return;
+    }
+
+    // ATOMIC: Create chat with ALL required fields explicitly
+    const chatId = crypto.randomUUID();
+    const { data, error } = await supabase
       .from('chats')
       .insert({
+        id: chatId,
         folder_id: targetFolderId,
-        user_id: (await (await import('@/integrations/supabase/client')).supabase.auth.getUser()).data.user?.id,
+        user_id: userData.user.id,
         title: 'New Chat',
+        default_model: DEFAULT_MODEL,
+        models: [DEFAULT_MODEL],
       })
       .select()
       .single();
 
-    if (!error && data) {
-      navigate(`/folder/${targetFolderId}/chat/${data.id}`);
+    if (error || !data) {
+      console.error('[Sidebar] Failed to create chat:', error);
+      toast.error('Failed to create chat');
+      return;
     }
+
+    // Force sidebar refresh before navigation
+    await loadAll();
+    navigate(`/folder/${targetFolderId}/chat/${data.id}`);
   };
 
   const isActive = (path: string) => location.pathname === path;

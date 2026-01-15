@@ -38,8 +38,13 @@ export const MultiModelSelector = ({
 
   const toggleModel = (modelId: string) => {
     if (selectedModels.includes(modelId)) {
-      // Remove model
-      onChange(selectedModels.filter(m => m !== modelId));
+      // Remove model - but never go to zero
+      const newModels = selectedModels.filter(m => m !== modelId);
+      if (newModels.length === 0) {
+        toast.info('At least one model must be selected');
+        return;
+      }
+      onChange(newModels);
     } else {
       // Add model (check max limit)
       if (selectedModels.length >= maxModels) {
