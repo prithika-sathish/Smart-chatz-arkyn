@@ -27,6 +27,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Trigger data migration on login for users with old data
+  const triggerDataMigration = async (currentSession: Session) => {
+    try {
+      const { data, error } = await supabase.functions.invoke('remap-user-on-login')
+      
+      if (error) {
+        console.error('[Auth] Migration check failed:', error)
+        return
+      }
+      
+      if (data?.migrated) {
+        console.log('[Auth] User data migrated successfully, refreshing...')
+        window.location.reload()
+      }
+    } catch (err) {
+      console.error('[Auth] Migration check exception:', err)
+    }
+  }
+
   useEffect(() => {
     // Set up auth state listener FIRST
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
@@ -34,6 +53,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setSession(session);
         setUser(session?.user ?? null);
         setLoading(false);
+        
+        // Trigger migration check on sign in
+        if (event === 'SIGNED_IN' && session) {
+          setTimeout(() => triggerDataMigration(session), 100)
+        }
       }
     );
 
