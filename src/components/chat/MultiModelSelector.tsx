@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronDown, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -8,7 +8,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
-import { AI_MODELS, getModelById, getProviderName, getProviderColor, AIModel } from '@/lib/models';
+import { AI_MODELS, getModelById, getProviderName, getProviderColor, AIModel, DEFAULT_MODEL } from '@/lib/models';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
@@ -26,6 +26,17 @@ export const MultiModelSelector = ({
   className,
 }: MultiModelSelectorProps) => {
   const [open, setOpen] = useState(false);
+
+  // Auto-clean invalid/phantom model IDs from selection
+  useEffect(() => {
+    const validModels = selectedModels.filter(id => getModelById(id));
+    if (validModels.length !== selectedModels.length) {
+      console.warn('[MultiModelSelector] Removing invalid model IDs:', 
+        selectedModels.filter(id => !getModelById(id)));
+      // If all models were invalid, set to default
+      onChange(validModels.length > 0 ? validModels : [DEFAULT_MODEL]);
+    }
+  }, [selectedModels, onChange]);
 
   // Group models by provider
   const modelsByProvider = AI_MODELS.reduce((acc, model) => {
@@ -117,7 +128,9 @@ export const MultiModelSelector = ({
                 
                 {modelsByProvider[provider]?.map((model) => {
                   const isSelected = selectedModels.includes(model.id);
-                  const isDisabled = !isSelected && selectedModels.length >= maxModels;
+                  // Use VALID models count, not raw array length (phantom models shouldn't block selection)
+                  const validModelsCount = selectedModels.filter(id => getModelById(id)).length;
+                  const isDisabled = !isSelected && validModelsCount >= maxModels;
                   
                   return (
                     <button

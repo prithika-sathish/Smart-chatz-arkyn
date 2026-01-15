@@ -100,6 +100,13 @@ export const AI_MODELS: AIModel[] = [
   },
   // Gemini via OpenRouter
   {
+    id: 'google/gemini-3-flash-preview',
+    name: 'Gemini 3 Flash Preview',
+    provider: 'openrouter',
+    description: 'Fast preview of next-gen Gemini',
+    pricing: { input: 0.10, output: 0.40 },
+  },
+  {
     id: 'google/gemini-2.5-flash',
     name: 'Gemini 2.5 Flash',
     provider: 'openrouter',
