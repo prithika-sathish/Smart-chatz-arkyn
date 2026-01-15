@@ -429,13 +429,43 @@ export async function composeDocx(structure: DocumentStructure): Promise<Blob> {
  * No timestamps, no model names - just human-readable titles.
  */
 export function generateCleanFilename(structure: DocumentStructure, extension: 'pdf' | 'docx'): string {
-  const title = structure.title
-    .replace(/[<>:"/\\|?*]/g, '') // Remove invalid chars
-    .replace(/\s+/g, '-') // Spaces to hyphens
-    .replace(/-+/g, '-') // Multiple hyphens to single
-    .replace(/^-|-$/g, '') // Trim leading/trailing hyphens
-    .toLowerCase()
-    .slice(0, 50); // Max length
-
-  return `${title || 'document'}.${extension}`;
+  let title = structure.title;
+  
+  // 1. Remove parenthetical content that might truncate poorly
+  title = title.replace(/\([^)]*$/g, ''); // Remove unclosed parens
+  title = title.replace(/\([^)]{30,}\)/g, ''); // Remove long parentheticals
+  
+  // 2. Remove special characters but preserve spaces for now
+  title = title
+    .replace(/[<>:"/\\|?*()[\]{}]/g, '') // Remove all special chars
+    .replace(/[^\w\s-]/g, '') // Keep only word chars, spaces, hyphens
+    .trim();
+  
+  // 3. Convert to title case for human readability
+  title = title
+    .split(/\s+/)
+    .filter(word => word.length > 0)
+    .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(' ');
+  
+  // 4. Truncate at word boundary (max 50 chars)
+  if (title.length > 50) {
+    const words = title.split(' ');
+    let result = '';
+    for (const word of words) {
+      if ((result + ' ' + word).trim().length <= 50) {
+        result = (result + ' ' + word).trim();
+      } else {
+        break;
+      }
+    }
+    title = result || title.slice(0, 50);
+  }
+  
+  // 5. Fallback if empty
+  if (!title || title.length < 3) {
+    title = 'Document';
+  }
+  
+  return `${title}.${extension}`;
 }

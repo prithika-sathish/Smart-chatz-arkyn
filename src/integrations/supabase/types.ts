@@ -127,6 +127,7 @@ export type Database = {
           default_model: string | null
           folder_id: string | null
           id: string
+          models: Json | null
           title: string
           updated_at: string
           user_id: string
@@ -136,6 +137,7 @@ export type Database = {
           default_model?: string | null
           folder_id?: string | null
           id?: string
+          models?: Json | null
           title?: string
           updated_at?: string
           user_id: string
@@ -145,6 +147,7 @@ export type Database = {
           default_model?: string | null
           folder_id?: string | null
           id?: string
+          models?: Json | null
           title?: string
           updated_at?: string
           user_id?: string
