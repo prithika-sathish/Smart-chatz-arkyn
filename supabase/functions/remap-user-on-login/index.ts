@@ -2,12 +2,12 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 // Strict origin allowlist - no wildcards
-// Note: Update these for your new deployment domain
 const ALLOWED_ORIGINS = [
   'https://brain-booster-space.lovable.app',
   'https://id-preview--a9f8a774-120e-4b22-8025-27633509a1df.lovable.app',
-  // Add your new domain here after deployment:
-  // 'https://your-new-domain.com',
+  'https://nefddanlgohuyrkanbnv.supabase.co',
+  'http://localhost:5173',
+  'http://localhost:3000',
 ]
 
 // Reliable file listing via storage.objects table query

@@ -73,50 +73,148 @@ INSERT INTO public.user_usage (id, user_id, messages_today, messages_limit, doc_
   (gen_random_uuid(), '7c98648d-d4be-423e-94dd-6801af01896c', 0, 100, 0, 20, 0, 20, 2, 15, CURRENT_DATE, '2025-01-12 07:30:00+00', now());
 
 -- =====================================================
--- 6. MESSAGES (sample - run actual export for full data)
--- Note: Messages contain conversation history. For brevity,
--- this shows the structure. Export actual messages from DB.
+-- 6. MESSAGES - EXPORT QUERY
+-- Run this in CURRENT project SQL Editor, copy output to new project
+-- Total: ~79 records
 -- =====================================================
--- INSERT INTO public.messages (id, chat_id, user_id, role, content, model, tokens_used, parent_message_id, metadata, created_at) VALUES
--- (uuid, chat_id, user_id, 'user'/'assistant', 'content...', 'model', tokens, null, '{}', timestamp);
+-- To export messages, run this query in current project:
+/*
+SELECT 'INSERT INTO public.messages (id, chat_id, user_id, role, content, model, tokens_used, parent_message_id, metadata, created_at) VALUES (' ||
+  quote_literal(id) || ', ' ||
+  quote_literal(chat_id) || ', ' ||
+  quote_literal(user_id) || ', ' ||
+  quote_literal(role) || ', ' ||
+  quote_literal(content) || ', ' ||
+  COALESCE(quote_literal(model), 'NULL') || ', ' ||
+  COALESCE(tokens_used::text, 'NULL') || ', ' ||
+  COALESCE(quote_literal(parent_message_id::text), 'NULL') || ', ' ||
+  COALESCE(quote_literal(metadata::text), '''{}''') || '::jsonb, ' ||
+  quote_literal(created_at::text) || '::timestamptz);'
+FROM messages
+ORDER BY created_at;
+*/
 
 -- =====================================================
--- 7. DOCUMENT CHUNKS (structure - embeddings regenerated)
--- Note: Embeddings will be regenerated after migration.
--- Run backfill-embeddings edge function after import.
+-- 7. DOCUMENT CHUNKS - EXPORT QUERY  
+-- Run this in CURRENT project, embeddings will be NULL (regenerated later)
+-- Total: ~197 records
 -- =====================================================
--- INSERT INTO public.document_chunks (id, document_id, folder_id, user_id, content, chunk_index, page_number, embedding, created_at) VALUES
--- (uuid, doc_id, folder_id, user_id, 'chunk content...', 0, 1, null, timestamp);
+/*
+SELECT 'INSERT INTO public.document_chunks (id, document_id, folder_id, user_id, chunk_index, content, page_number, embedding, created_at) VALUES (' ||
+  quote_literal(id) || ', ' ||
+  quote_literal(document_id) || ', ' ||
+  quote_literal(folder_id) || ', ' ||
+  quote_literal(user_id) || ', ' ||
+  chunk_index::text || ', ' ||
+  quote_literal(content) || ', ' ||
+  COALESCE(page_number::text, 'NULL') || ', ' ||
+  'NULL, ' ||  -- Embedding regenerated post-migration
+  quote_literal(created_at::text) || '::timestamptz);'
+FROM document_chunks
+ORDER BY document_id, chunk_index;
+*/
 
 -- =====================================================
--- 8. CHAT DOCUMENT CHUNKS (structure - embeddings regenerated)
+-- 8. CHAT DOCUMENT CHUNKS - EXPORT QUERY
+-- Total: ~48 records
 -- =====================================================
--- INSERT INTO public.chat_document_chunks (id, chat_document_id, chat_id, user_id, content, chunk_index, page_number, embedding, created_at) VALUES
--- (uuid, chat_doc_id, chat_id, user_id, 'chunk content...', 0, 1, null, timestamp);
+/*
+SELECT 'INSERT INTO public.chat_document_chunks (id, chat_document_id, chat_id, user_id, chunk_index, content, page_number, embedding, created_at) VALUES (' ||
+  quote_literal(id) || ', ' ||
+  quote_literal(chat_document_id) || ', ' ||
+  quote_literal(chat_id) || ', ' ||
+  quote_literal(user_id) || ', ' ||
+  chunk_index::text || ', ' ||
+  quote_literal(content) || ', ' ||
+  COALESCE(page_number::text, 'NULL') || ', ' ||
+  'NULL, ' ||  -- Embedding regenerated post-migration
+  quote_literal(created_at::text) || '::timestamptz);'
+FROM chat_document_chunks
+ORDER BY chat_document_id, chunk_index;
+*/
 
 -- =====================================================
--- 9. FOLDER MEMORY (structure - embeddings regenerated)
+-- 9. FOLDER MEMORY - EXPORT QUERY
+-- Total: ~58 records
 -- =====================================================
--- INSERT INTO public.folder_memory (id, folder_id, chat_id, user_id, title, content, category, model, metadata, embedding, content_fts, created_at, updated_at) VALUES
--- (uuid, folder_id, chat_id, user_id, 'title', 'content...', 'general', 'model', '{}', null, null, timestamp, timestamp);
+/*
+SELECT 'INSERT INTO public.folder_memory (id, folder_id, chat_id, user_id, title, content, category, model, metadata, embedding, created_at, updated_at) VALUES (' ||
+  quote_literal(id) || ', ' ||
+  quote_literal(folder_id) || ', ' ||
+  quote_literal(chat_id) || ', ' ||
+  quote_literal(user_id) || ', ' ||
+  quote_literal(title) || ', ' ||
+  quote_literal(content) || ', ' ||
+  quote_literal(category) || ', ' ||
+  COALESCE(quote_literal(model), 'NULL') || ', ' ||
+  COALESCE(quote_literal(metadata::text), '''{}''') || '::jsonb, ' ||
+  'NULL, ' ||  -- Embedding regenerated post-migration
+  quote_literal(created_at::text) || '::timestamptz, ' ||
+  quote_literal(updated_at::text) || '::timestamptz);'
+FROM folder_memory
+ORDER BY created_at;
+*/
 
 -- =====================================================
 -- POST-IMPORT STEPS
 -- =====================================================
--- 1. After importing, run the backfill-embeddings edge function
---    to regenerate all embeddings for document_chunks,
---    chat_document_chunks, and folder_memory tables.
+
+-- STEP 1: Regenerate embeddings using backfill-embeddings edge function
+-- 
+-- Via Settings Page (Recommended):
+--   1. Log in to app after data import
+--   2. Go to Settings > Data
+--   3. Click "Generate Missing Embeddings"
+--   4. Repeat until all embeddings are generated
 --
--- 2. Upload storage files to the new project:
---    - Download from current project's documents bucket
---    - Download from current project's chat-documents bucket
---    - Upload to new project keeping same paths
---
--- 3. Configure secrets in new Supabase project:
---    - WORKER_SECRET: onlychatz-worker-7f9c2e41c8a54b7fb3a9e0d2a6f1c8b7
---    - OPENROUTER_API_KEY: (your key)
---    - OPENAI_API_KEY: (your key)
---
--- 4. Deploy edge functions to new project
---
--- 5. Users log in -> automatic data remapping occurs
+-- Via API (Alternative):
+/*
+TOKEN="your-auth-token-after-login"
+
+# Regenerate document_chunks embeddings
+curl -X POST 'https://nefddanlgohuyrkanbnv.supabase.co/functions/v1/backfill-embeddings' \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"table": "document_chunks", "limit": 100}'
+
+# Regenerate chat_document_chunks embeddings  
+curl -X POST 'https://nefddanlgohuyrkanbnv.supabase.co/functions/v1/backfill-embeddings' \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"table": "chat_document_chunks", "limit": 100}'
+
+# Keep calling until response shows hasMore: false
+*/
+
+-- STEP 2: Upload storage files
+-- See docs/STORAGE_FILES_LIST.md for complete file list
+-- Download from current project, upload to new with SAME paths
+
+-- STEP 3: Configure secrets in new Supabase project
+-- Settings > Edge Functions > Secrets:
+--   WORKER_SECRET: onlychatz-worker-7f9c2e41c8a54b7fb3a9e0d2a6f1c8b7
+--   OPENROUTER_API_KEY: (your key)
+--   OPENAI_API_KEY: (your key)
+--   SUPABASE_URL: https://nefddanlgohuyrkanbnv.supabase.co
+--   SUPABASE_ANON_KEY: sb_publishable_SARt6GF02Zb2kZ54Hbps7A_xlHMKN
+--   SUPABASE_SERVICE_ROLE_KEY: sb_secret_C222UkIOoYT-jnLz0m6x4A_BbMSbXSy
+
+-- STEP 4: Deploy edge functions using Supabase CLI
+/*
+supabase login
+supabase link --project-ref nefddanlgohuyrkanbnv
+
+supabase functions deploy chat
+supabase functions deploy process-document
+supabase functions deploy process-chat-document
+supabase functions deploy promote-chat-document
+supabase functions deploy generate-embeddings
+supabase functions deploy generate-query-embedding
+supabase functions deploy extract-memory
+supabase functions deploy backfill-embeddings
+supabase functions deploy remap-user-on-login
+*/
+
+-- STEP 5: Test user login
+-- When users log in with mapped emails, the remap-user-on-login
+-- function automatically migrates their data to new user IDs
