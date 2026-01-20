@@ -13,6 +13,7 @@ import ChatPage from "./pages/ChatPage";
 import NewChatPage from "./pages/NewChatPage";
 import Settings from "./pages/Settings";
 import Admin from "./pages/Admin";
+import InstallApp from "./pages/InstallApp";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -39,6 +40,7 @@ const AppRoutes = () => {
       <Route path="/folder/:folderId" element={<ProtectedRoute><FolderView /></ProtectedRoute>} />
       <Route path="/folder/:folderId/chat/:chatId" element={<ProtectedRoute><ChatPage /></ProtectedRoute>} />
       <Route path="/chat/:chatId" element={<ProtectedRoute><ChatPage /></ProtectedRoute>} />
+      <Route path="/install" element={<InstallApp />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
   );
