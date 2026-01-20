@@ -123,7 +123,7 @@ export const ChatMessage = memo(({
 
         {/* Actions */}
         {role === 'assistant' && !isStreaming && content && (
-          <div className="flex items-center gap-1 mt-2 opacity-0 group-hover:opacity-100 transition-opacity">
+          <div className="flex items-center gap-1 mt-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
             <Button
               variant="ghost"
               size="sm"

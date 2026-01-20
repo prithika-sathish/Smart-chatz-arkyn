@@ -23,6 +23,7 @@ export default function NewChatPage() {
   const { profile } = useProfile();
   const [selectedModels, setSelectedModels] = useState<string[]>([DEFAULT_MODEL]);
   const [isLoading, setIsLoading] = useState(false);
+  const [suggestedPrompt, setSuggestedPrompt] = useState<string | null>(null);
 
   // Set default model from profile
   useEffect(() => {
@@ -138,9 +139,7 @@ export default function NewChatPage() {
           {QUICK_PROMPTS.map((item, i) => (
             <button
               key={i}
-              onClick={() => {
-                // Could set a suggested prompt here
-              }}
+              onClick={() => setSuggestedPrompt(item.prompt)}
               className="flex items-center gap-2 px-4 py-2 rounded-full glass-glossy-sm text-sm hover:bg-muted/50 transition-colors"
             >
               <item.icon className="w-4 h-4 text-primary" />
@@ -162,6 +161,8 @@ export default function NewChatPage() {
             isStreaming={false}
             selectedModels={selectedModels}
             onModelsChange={setSelectedModels}
+            suggestedPrompt={suggestedPrompt}
+            onSuggestedPromptUsed={() => setSuggestedPrompt(null)}
             centered
           />
         </motion.div>
