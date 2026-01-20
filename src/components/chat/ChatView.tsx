@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import { useEffect, useRef, useState, useCallback, useMemo, useLayoutEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { FileText, Sparkles, ChevronDown, Pencil, FolderInput, Trash2 } from 'lucide-react';
@@ -157,6 +157,35 @@ export const ChatView = () => {
         });
     }
   }, [chatId, persistModels]);
+
+  // Process pending message from NewChatPage (must run before regular effects)
+  const pendingMessageProcessedRef = useRef(false);
+  
+  useLayoutEffect(() => {
+    if (!chatId || pendingMessageProcessedRef.current) return;
+    
+    const pendingRaw = sessionStorage.getItem('pendingMessage');
+    if (!pendingRaw) return;
+    
+    // Mark as processed immediately to prevent duplicate sends
+    pendingMessageProcessedRef.current = true;
+    sessionStorage.removeItem('pendingMessage');
+    
+    try {
+      const pending = JSON.parse(pendingRaw);
+      const models = pending.models?.length > 0 ? pending.models : [DEFAULT_MODEL];
+      
+      if (pending.content) {
+        // Use setTimeout to ensure component is fully mounted
+        setTimeout(() => {
+          console.log('[ChatView] Sending pending message:', pending.content.slice(0, 50));
+          sendMessage(pending.content, models);
+        }, 150);
+      }
+    } catch (e) {
+      console.error('[ChatView] Failed to process pending message:', e);
+    }
+  }, [chatId, sendMessage]);
 
   useEffect(() => {
     if (chatId) {

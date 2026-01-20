@@ -159,6 +159,8 @@ export const ChatInput = ({
               value={content}
               onChange={(e) => setContent(e.target.value)}
               onKeyDown={handleKeyDown}
+              inputMode="text"
+              enterKeyHint="send"
               placeholder={selectedModels.length === 0 
                 ? "Select at least one model..." 
                 : selectedModels.length > 1 
